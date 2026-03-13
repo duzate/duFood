@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+streamlit
+boto3
+python-dotenv
+pytest
+httpx
+tenacity
