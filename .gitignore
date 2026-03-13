@@ -4,3 +4,4 @@ __pycache__/
 .tmp_dataset/
 .pytest_cache/
 *.pyc
+.worktrees/
