@@ -2,20 +2,19 @@
 #
 # CONCEITO (IAM - Identity and Access Management):
 #   IAM controla QUEM pode fazer O QUÊ na AWS.
-#   - Role: identidade que pode ser assumida por serviços/usuários
+#   - Role: identidade que pode ser assumida por serviços (Lambda, EC2...)
 #   - Policy: documento JSON que define permissões (Allow/Deny)
 #
 # CONCEITO (Least Privilege):
 #   Cada role deve ter apenas as permissões mínimas necessárias.
 #   Nunca usar AdministratorAccess em produção.
+#
+# DECISÃO: Removemos o IAM User para desenvolvimento local.
+#   Em produção, o Lambda usa sua própria Role (mais seguro).
+#   Para uso local, configure as credenciais via ~/.aws/credentials
+#   usando a sua chave pessoal — não crie users extras no Terraform.
 
-# ── Policy para a aplicação (API + Scripts) ──────────────
-
-# CONCEITO (IAM Policy Document):
-#   Políticas IAM usam formato JSON com:
-#   - Effect: Allow ou Deny
-#   - Action: operações permitidas (s3:GetObject, bedrock:InvokeModel, etc)
-#   - Resource: ARNs dos recursos afetados ("*" = todos, mas evite em prod)
+# ── Policy para a aplicação (Lambda) ─────────────────────
 
 data "aws_iam_policy_document" "app_policy" {
   # S3 — leitura e escrita no bucket de dados
@@ -27,7 +26,6 @@ data "aws_iam_policy_document" "app_policy" {
       "s3:PutObject",
       "s3:ListBucket",
       "s3:HeadObject",
-      "s3:DeleteObject",
     ]
     resources = [
       aws_s3_bucket.data.arn,
@@ -35,17 +33,14 @@ data "aws_iam_policy_document" "app_policy" {
     ]
   }
 
-  # S3 Vectors — operações vetoriais
+  # S3 Vectors — operações vetoriais (somente as necessárias em runtime)
   statement {
     sid    = "S3VectorsAccess"
     effect = "Allow"
     actions = [
-      "s3vectors:CreateVectorBucket",
-      "s3vectors:CreateIndex",
-      "s3vectors:PutVectors",
       "s3vectors:QueryVectors",
       "s3vectors:GetVectors",
-      "s3vectors:ListVectors",
+      "s3vectors:PutVectors",
       "s3vectors:DeleteVectors",
       "s3vectors:GetIndex",
       "s3vectors:ListIndexes",
@@ -54,6 +49,7 @@ data "aws_iam_policy_document" "app_policy" {
   }
 
   # Bedrock — invocar modelos de embedding e LLM
+  # 💸 CUSTO: cobra por token de input/output nos modelos invocados
   statement {
     sid    = "BedrockInvokeModels"
     effect = "Allow"
@@ -64,38 +60,22 @@ data "aws_iam_policy_document" "app_policy" {
     resources = [
       "arn:aws:bedrock:${var.aws_region}::foundation-model/${var.bedrock_embedding_model_id}",
       "arn:aws:bedrock:${var.aws_region}::foundation-model/${var.bedrock_llm_model_id}",
+      # Cross-region inference prefix (us.)
+      "arn:aws:bedrock:${var.aws_region}::foundation-model/us.${var.bedrock_embedding_model_id}",
+      "arn:aws:bedrock:${var.aws_region}::foundation-model/us.${var.bedrock_llm_model_id}",
     ]
   }
+
+  # CloudWatch Logs — gerado automaticamente pelo Lambda Basic Execution Role
+  # (já incluído via aws_iam_role_policy_attachment.lambda_logs)
 }
 
 resource "aws_iam_policy" "app_policy" {
   name        = "${var.project_name}-${var.environment}-app-policy"
-  description = "Permissões para a aplicação duFood (S3, S3 Vectors, Bedrock)"
+  description = "Permissões da aplicação duFood para S3, S3 Vectors e Bedrock"
   policy      = data.aws_iam_policy_document.app_policy.json
 
   tags = {
-    Name = "${var.project_name}-app-policy"
+    Name = "${var.project_name}-${var.environment}-app-policy"
   }
-}
-
-# ── IAM User para desenvolvimento local ─────────────────
-
-# CONCEITO (IAM User vs Role):
-#   Em produção, usamos Roles (assumidas por EC2/Lambda/ECS).
-#   Em desenvolvimento local, um IAM User com access keys
-#   é mais prático para configurar via AWS CLI.
-
-resource "aws_iam_user" "app_user" {
-  count = var.environment == "dev" ? 1 : 0
-  name  = "${var.project_name}-${var.environment}-app-user"
-
-  tags = {
-    Name = "${var.project_name}-app-user"
-  }
-}
-
-resource "aws_iam_user_policy_attachment" "app_user" {
-  count      = var.environment == "dev" ? 1 : 0
-  user       = aws_iam_user.app_user[0].name
-  policy_arn = aws_iam_policy.app_policy.arn
 }

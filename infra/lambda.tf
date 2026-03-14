@@ -1,22 +1,12 @@
 # AWS Lambda + API Gateway para servir a API FastAPI
 #
 # CONCEITO (Serverless com Lambda):
-#   Lambda executa código sem gerenciar servidores. Você paga apenas
-#   pelo tempo de execução (por ms). Ideal para APIs com tráfego variável.
-#
-# CONCEITO (API Gateway → Lambda):
-#   O API Gateway recebe requisições HTTP e as encaminha para o Lambda.
-#   O Mangum (adapter ASGI) traduz entre o formato API Gateway e FastAPI.
+#   Lambda executa código sem gerenciar servidores.
+#   💸 CUSTO: ~$0.20 por 1M requisições + tempo de execução (por ms).
+#   Free tier: 1M req/mês e 400.000 GB-s de computação — suficiente para estudo.
 #
 # Arquitetura:
-#   Browser → API Gateway (HTTPS) → Lambda (FastAPI + Mangum) → Bedrock/S3
-
-# ── Lambda Layer (dependências) ──────────────────────────
-
-# CONCEITO (Lambda Layers):
-#   Lambda tem limite de 250MB para o pacote de deploy. Colocar
-#   dependências (boto3, fastapi, etc) em uma Layer separada permite
-#   reutilizá-las entre deploys e reduzir o tamanho do pacote principal.
+#   Browser → API Gateway (HTTP API) → Lambda (FastAPI + Mangum) → Bedrock/S3
 
 # ── IAM Role para o Lambda ───────────────────────────────
 
@@ -35,10 +25,10 @@ resource "aws_iam_role" "lambda_exec" {
   name               = "${var.project_name}-${var.environment}-lambda-role"
   assume_role_policy = data.aws_iam_policy_document.lambda_assume_role.json
 
-  tags = { Name = "${var.project_name}-lambda-role" }
+  tags = { Name = "${var.project_name}-${var.environment}-lambda-role" }
 }
 
-# Permissão para escrever logs no CloudWatch
+# Permissão para escrever logs no CloudWatch (incluída na role básica do Lambda)
 resource "aws_iam_role_policy_attachment" "lambda_logs" {
   role       = aws_iam_role.lambda_exec.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
@@ -57,10 +47,14 @@ resource "aws_lambda_function" "api" {
   role          = aws_iam_role.lambda_exec.arn
   handler       = "api.lambda_handler.handler"
   runtime       = "python3.12"
-  timeout       = 120
-  memory_size   = var.lambda_memory_size
 
-  # O pacote zip é criado e enviado pelo CI/CD
+  # 💸 CUSTO: timeout e memória impactam diretamente no custo.
+  #   Timeout longo só importa se a requisição realmente demora (Bedrock streaming).
+  #   128MB é o mínimo — FastAPI com boto3 precisa de pelo menos 256MB.
+  timeout     = 120
+  memory_size = var.lambda_memory_size
+
+  # O pacote zip é criado e enviado pelo CI/CD via deploy.yml
   filename         = var.lambda_zip_path
   source_code_hash = filebase64sha256(var.lambda_zip_path)
 
@@ -79,16 +73,33 @@ resource "aws_lambda_function" "api" {
     }
   }
 
-  tags = { Name = "${var.project_name}-api" }
+  # CONCEITO (lifecycle ignore_changes):
+  #   Impede que o Terraform reaplique mudanças de arquivos locais que
+  #   não existem no CI — o source_code_hash cuida de detectar mudanças reais.
+  lifecycle {
+    ignore_changes = [filename]
+  }
+
+  tags = { Name = "${var.project_name}-${var.environment}-api" }
+}
+
+# ── CloudWatch Log Group ─────────────────────────────────
+# 💸 CUSTO: Logs tem custo de armazenamento ($0.03/GB).
+#   Configuramos retenção de 7 dias em dev e 30 dias em prod.
+
+resource "aws_cloudwatch_log_group" "lambda" {
+  name              = "/aws/lambda/${aws_lambda_function.api.function_name}"
+  retention_in_days = var.environment == "prod" ? 30 : 7
+
+  tags = { Name = "${var.project_name}-${var.environment}-logs" }
 }
 
 # ── API Gateway (HTTP API) ───────────────────────────────
 
 # CONCEITO (HTTP API vs REST API):
-#   API Gateway oferece dois tipos:
-#   - HTTP API: mais barato, mais rápido, ideal para Lambda proxies
-#   - REST API: mais features (caching, WAF), mas mais complexo
-#   Usamos HTTP API por ser mais simples e econômico.
+#   - HTTP API: mais barato ($1/M req vs $3.50/M req), mais rápido, ideal para Lambda
+#   - REST API: mais features (caching, WAF), mas mais caro e complexo
+#   💸 Usamos HTTP API — mesma função, muito mais econômico.
 
 resource "aws_apigatewayv2_api" "api" {
   name          = "${var.project_name}-${var.environment}-api"
@@ -101,7 +112,7 @@ resource "aws_apigatewayv2_api" "api" {
     max_age       = 3600
   }
 
-  tags = { Name = "${var.project_name}-api-gateway" }
+  tags = { Name = "${var.project_name}-${var.environment}-api-gateway" }
 }
 
 resource "aws_apigatewayv2_stage" "default" {
@@ -109,7 +120,15 @@ resource "aws_apigatewayv2_stage" "default" {
   name        = "$default"
   auto_deploy = true
 
-  tags = { Name = "${var.project_name}-api-stage" }
+  # CONCEITO (Throttling):
+  #   Limita requisições por segundo para proteger o Lambda de picos
+  #   e evitar custos inesperados por tráfego excessivo/ataques.
+  default_route_settings {
+    throttling_burst_limit = 50
+    throttling_rate_limit  = 20
+  }
+
+  tags = { Name = "${var.project_name}-${var.environment}-stage" }
 }
 
 resource "aws_apigatewayv2_integration" "lambda" {
@@ -119,8 +138,8 @@ resource "aws_apigatewayv2_integration" "lambda" {
   payload_format_version = "2.0"
 }
 
-# CONCEITO (Catch-all route):
-#   A rota $default captura TODAS as requisições e as envia ao Lambda.
+# CONCEITO (Catch-all route $default):
+#   Captura TODAS as requisições e encaminha ao Lambda.
 #   O FastAPI dentro do Lambda faz o roteamento real (/search, /retrieve, etc).
 resource "aws_apigatewayv2_route" "catch_all" {
   api_id    = aws_apigatewayv2_api.api.id
