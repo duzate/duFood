@@ -72,7 +72,7 @@ data "aws_iam_policy_document" "app_policy" {
 
 resource "aws_iam_policy" "app_policy" {
   name        = "${var.project_name}-${var.environment}-app-policy"
-  description = "Permissões da aplicação duFood para S3, S3 Vectors e Bedrock"
+  description = "Permissões para a aplicação duFood (S3, S3 Vectors, Bedrock)"
   policy      = data.aws_iam_policy_document.app_policy.json
 
   # Evita deleção acidental da policy enquanto attachada a outros recursos
