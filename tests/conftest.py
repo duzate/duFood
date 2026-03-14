@@ -14,6 +14,7 @@ CONCEITO (Fixtures do Pytest):
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 
 import pytest
@@ -33,6 +34,13 @@ _DEFAULT_ENV = {
     "MAX_ROWS": "100",
     "API_SEARCH_URL": "http://localhost:8000/search",
 }
+
+# Preenche os.environ antes dos testes importarem os módulos,
+# evitando que os ValueError no nível do módulo abortem a coleção do pytest
+# em ambientes de CI onde não há arquivo .env
+for key, value in _DEFAULT_ENV.items():
+    if key not in os.environ:
+        os.environ[key] = value
 
 
 @pytest.fixture
