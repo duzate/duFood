@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Set
+from typing import Dict, Set
 
 import boto3
 

@@ -16,20 +16,16 @@ CONCEITO (Testes de Funções Puras):
 from __future__ import annotations
 
 import csv
-import io
-import tempfile
-from pathlib import Path
 
 import pytest
 
 from scripts.ingest_vectors_s3 import (
+    RowDoc,
     chunked,
     extract_embeddings,
     make_doc,
     read_rows,
-    RowDoc,
 )
-
 
 # ── Testes de make_doc ───────────────────────────────────────────────────────
 

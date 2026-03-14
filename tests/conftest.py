@@ -14,11 +14,9 @@ CONCEITO (Fixtures do Pytest):
 """
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import pytest
-
 
 # ── Fixture: variáveis de ambiente padrão ────────────────────────────────────
 

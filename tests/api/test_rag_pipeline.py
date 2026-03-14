@@ -22,10 +22,9 @@ from api.rag_pipeline import (
     _build_prompt,
     _distance_to_similarity,
     _extract_query_embedding,
-    search,
     generate_answer,
+    search,
 )
-
 
 # ── Testes de _distance_to_similarity ────────────────────────────────────────
 

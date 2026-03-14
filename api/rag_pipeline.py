@@ -22,8 +22,6 @@ import boto3
 from api.config import Settings
 
 
-
-
 def _distance_to_similarity(distance: float) -> float:
     """Converte distância vetorial em score de similaridade [0.0, 1.0].
 

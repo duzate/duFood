@@ -12,11 +12,9 @@ CONCEITO (Monkeypatch para isolar dependências):
 """
 from __future__ import annotations
 
-import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
-
 
 # ── Testes de validação de entrada (Pydantic) ────────────────────────────────
 

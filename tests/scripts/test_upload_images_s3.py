@@ -14,10 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from scripts.upload_images_s3 import build_key, list_images, upload_one
-
 
 # ── Testes de build_key ──────────────────────────────────────────────────────
 

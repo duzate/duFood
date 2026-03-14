@@ -106,7 +106,7 @@ def _split_instructions(raw: str) -> list[str]:
     if not raw:
         return []
     # Primeiro tenta separar por quebras de linha
-    lines = [l.strip() for l in raw.strip().split("\n") if l.strip()]
+    lines = [line.strip() for line in raw.strip().split("\n") if line.strip()]
     if len(lines) > 1:
         return lines
     # Se veio tudo em uma linha, separa por ". " seguido de maiúscula

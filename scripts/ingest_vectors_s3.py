@@ -5,8 +5,8 @@ import csv
 import io
 import json
 import tempfile
-import zipfile
 import threading
+import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path

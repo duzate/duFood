@@ -12,8 +12,8 @@ CONCEITO (Separação de Lógica):
 from __future__ import annotations
 
 from frontend.streamlit_app import (
-    _split_ingredients,
     _retrieve_url_from_search_url,
+    _split_ingredients,
     _stream_url_from_search_url,
     _to_http_image_url,
 )

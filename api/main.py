@@ -25,7 +25,6 @@ from starlette.responses import StreamingResponse
 from api.config import Settings
 from api.rag_pipeline import generate_answer, generate_answer_stream, search
 
-
 app = FastAPI(title="Assistente de Receitas RAG")
 
 
