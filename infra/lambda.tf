@@ -73,13 +73,6 @@ resource "aws_lambda_function" "api" {
     }
   }
 
-  # CONCEITO (lifecycle ignore_changes):
-  #   Impede que o Terraform reaplique mudanças de arquivos locais que
-  #   não existem no CI — o source_code_hash cuida de detectar mudanças reais.
-  lifecycle {
-    ignore_changes = [filename]
-  }
-
   tags = { Name = "${var.project_name}-${var.environment}-api" }
 }
 
