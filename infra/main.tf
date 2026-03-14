@@ -23,15 +23,15 @@ terraform {
   }
 
   # CONCEITO (Backend S3):
-  #   O state do Terraform pode ser armazenado remotamente no S3,
-  #   permitindo que múltiplos desenvolvedores compartilhem o estado.
-  #   Para uso local/estudo, pode comentar este bloco.
-  #
-  # backend "s3" {
-  #   bucket = "seu-bucket-terraform-state"
-  #   key    = "dufood/terraform.tfstate"
-  #   region = "us-east-1"
-  # }
+  #   O state do Terraform registra quais recursos ele já criou.
+  #   Sem backend remoto, o state fica só na máquina que executou — o CI
+  #   começa do zero a cada run e tenta recriar recursos que já existem.
+  #   Com o backend S3, o state é compartilhado entre todas as máquinas.
+  backend "s3" {
+    bucket = "dufood-tfstate-710857569810"
+    key    = "dufood/terraform.tfstate"
+    region = "us-east-1"
+  }
 }
 
 # CONCEITO (Provider):

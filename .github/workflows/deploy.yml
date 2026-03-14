@@ -30,7 +30,7 @@ env:
   AWS_REGION: us-east-1
   PYTHON_VERSION: "3.12"
   TF_VERSION: "1.9"
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
   # ── Job 1: CI (lint + tests) ─────────────────────────────
@@ -134,6 +134,16 @@ jobs:
       # CONCEITO (Terraform Workspace):
       #   Workspaces permitem manter states separados para dev e prod
       #   usando a mesma configuração Terraform.
+      - name: 🪣 Criar bucket de state Terraform (se não existir)
+        run: |
+          aws s3api create-bucket \
+            --bucket dufood-tfstate-710857569810 \
+            --region us-east-1 \
+          2>&1 | grep -v "BucketAlreadyOwnedByYou" || true
+          aws s3api put-bucket-versioning \
+            --bucket dufood-tfstate-710857569810 \
+            --versioning-configuration Status=Enabled || true
+
       - name: 🏗️ Terraform Init
         working-directory: infra
         run: |
