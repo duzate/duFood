@@ -150,6 +150,34 @@ jobs:
           terraform init
           terraform workspace select ${{ env.TF_ENV }} || terraform workspace new ${{ env.TF_ENV }}
 
+      # CONCEITO (terraform import):
+      #   Importa recursos que JÁ existem na AWS para o state do Terraform.
+      #   Necessário quando recursos foram criados em runs anteriores sem state.
+      #   "|| true" garante que não falhe se o recurso já estiver no state.
+      - name: 📥 Importar recursos existentes para o state
+        working-directory: infra
+        env:
+          TF_VAR_environment: ${{ env.TF_ENV }}
+          TF_VAR_lambda_zip_path: ../lambda.zip
+        run: |
+          ENV="${{ env.TF_ENV }}"
+          PROJECT="dufood"
+
+          terraform import "aws_s3_bucket.data" "${PROJECT}-data-${ENV}" 2>/dev/null || true
+
+          terraform import "aws_iam_role.lambda_exec" "${PROJECT}-${ENV}-lambda-role" 2>/dev/null || true
+
+          POLICY_ARN=$(aws iam list-policies \
+            --query "Policies[?PolicyName=='${PROJECT}-${ENV}-app-policy'].Arn" \
+            --output text)
+          [ -n "$POLICY_ARN" ] && terraform import "aws_iam_policy.app_policy" "$POLICY_ARN" 2>/dev/null || true
+
+          terraform import "aws_lambda_function.api" "${PROJECT}-${ENV}-api" 2>/dev/null || true
+
+          terraform import "aws_iam_role_policy_attachment.lambda_logs" \
+            "${PROJECT}-${ENV}-lambda-role/arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" \
+            2>/dev/null || true
+
       - name: 📋 Terraform Plan
         working-directory: infra
         run: |
