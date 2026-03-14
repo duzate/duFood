@@ -1,0 +1,45 @@
+# CI — Lint + Testes em todo push e PR
+#
+# CONCEITO (CI — Continuous Integration):
+#   CI executa verificações automáticas a cada mudança de código.
+#   Se lint ou testes falharem, o merge é bloqueado.
+#   Isso garante que o código no repositório sempre funciona.
+
+name: CI — Lint & Tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  lint-and-test:
+    name: 🔍 Lint + 🧪 Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 📥 Checkout do código
+        uses: actions/checkout@v4
+
+      - name: 🐍 Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: 📦 Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: 🔍 Lint com Ruff
+        run: ruff check api/ scripts/ frontend/ tests/ --output-format=github
+
+      - name: 🧪 Testes unitários
+        run: pytest -v --tb=short --junitxml=test-results.xml
+
+      - name: 📊 Upload resultados dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results.xml

@@ -1,0 +1,21 @@
+# Exemplo de valores para as variáveis do Terraform.
+# Copie este arquivo para terraform.tfvars e ajuste os valores.
+#
+# Uso:
+#   cp terraform.tfvars.example terraform.tfvars
+#   # Edite terraform.tfvars com seus valores
+#   terraform plan
+#   terraform apply
+
+aws_region   = "us-east-1"
+environment  = "dev"
+project_name = "dufood"
+
+# S3 Vectors
+vector_index_name      = "recipes-index"
+vector_dimension       = 1024
+vector_distance_metric = "cosine"
+
+# Bedrock
+bedrock_embedding_model_id = "amazon.titan-embed-text-v2:0"
+bedrock_llm_model_id       = "amazon.nova-micro-v1:0"

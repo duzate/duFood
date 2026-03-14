@@ -4,8 +4,6 @@
 
 Construção de um **assistente culinário inteligente** que recomenda receitas e responde perguntas usando **RAG (Retrieval-Augmented Generation)**. O sistema utiliza um dataset público com receitas e imagens e realiza busca semântica para encontrar receitas relevantes a partir de ingredientes ou perguntas do usuário.
 
-O sistema será implementado com arquitetura serverless na **Amazon Web Services**, usando embeddings vetoriais para recuperar receitas semanticamente similares.
-
 ---
 
 # 1. Dataset Utilizado
@@ -52,17 +50,6 @@ Nome do arquivo de imagem correspondente.
 **Cleaned_Ingredients**
 Versão pré-processada dos ingredientes.
 
-Exemplo de registro:
-
-```
-Title: Crispy Salt and Pepper Potatoes
-Ingredients: egg whites, potatoes, salt
-Instructions: Preheat oven to 400°F...
-Image_Name: crispy-salt-and-pepper-potatoes-dan-kluger
-```
-
-As imagens ficam em um diretório compactado e são associadas via `Image_Name`.
-
 ---
 
 # 2. Objetivo do Sistema
@@ -84,342 +71,78 @@ O sistema encontrará a receita mais similar usando **busca vetorial**.
 
 ---
 
-# 3. Arquitetura Geral
+# 3. Arquitetura
 
-Arquitetura serverless:
+> Para diagrama detalhado, veja [ARCHITECTURE.md](../ARCHITECTURE.md).
 
-```
-Usuário
-   ↓
-Streamlit (Frontend)
-   ↓
-API Gateway
-   ↓
-Lambda
-   ↓
-FastAPI
-   ↓
-Pipeline RAG
-   ↓
-S3 Vector Store
-   ↓
-LLM
-```
+### Componentes Implementados
 
-Componentes principais:
+| Componente | Tecnologia | Arquivo(s) |
+|-----------|-----------|-----------|
+| Frontend | Streamlit | `frontend/streamlit_app.py` |
+| Backend | FastAPI + Uvicorn | `api/main.py` |
+| Pipeline RAG | boto3 (Bedrock + S3) | `api/rag_pipeline.py` |
+| Embeddings | Amazon Bedrock (Titan / Cohere) | via boto3 |
+| Busca vetorial | Amazon S3 Vectors | via boto3 s3vectors |
+| Armazenamento | Amazon S3 | imagens, metadados, checkpoints |
+| LLM | Amazon Bedrock (Nova / Claude) | via boto3 |
 
-Frontend
+### Fluxo de Consulta
 
-* **Streamlit**
+1. Usuário envia query para `POST /search`
+2. API gera embedding da query via Bedrock
+3. Busca top-k por similaridade no S3 Vectors
+4. Carrega metadados das receitas do S3
+5. Monta prompt com contexto e envia à LLM
+6. Retorna `title`, `ingredients`, `instructions`, `image_s3_url`, `similarity`
 
-Backend
+### Fluxo de Ingestão (via scripts)
 
-* **FastAPI**
-
-Compute
-
-* **AWS Lambda**
-
-Storage
-
-* **Amazon S3**
-
-Embeddings
-
-* **Cohere** embeddings v4
-
-Orquestração RAG
-
-* **LangChain**
+1. `upload_images_s3.py` — sobe imagens para S3 em paralelo
+2. `ingest_vectors_s3.py` — gera embeddings e salva vetores + metadados
 
 ---
 
 # 4. Pipeline de Ingestão
 
-## 1. Upload do dataset
-
-O CSV é carregado e processado.
-
-Passos:
-
-1. carregar CSV
-2. limpar ingredientes
-3. combinar texto
-
-Texto final usado para embedding:
-
-```
-Title + Ingredients + Instructions
-```
-
-Exemplo:
-
-```
-Crispy Salt and Pepper Potatoes
-Ingredients: potatoes, egg whites, salt
-Instructions: Preheat oven to 400°F...
-```
+1. Ler `archive.zip` e extrair CSV
+2. Ler até 1000 linhas do CSV
+3. Montar texto por receita (`Title + Ingredients + Instructions`)
+4. Gerar embeddings com modelo Bedrock
+5. Salvar vetores no S3 Vectors e metadados em JSONL no S3
 
 ---
 
-## 2. Chunking
+# 5. Interface do Usuário
 
-Cada receita vira um documento.
+Interface construída com **Streamlit** com duas abas:
 
-Configuração típica:
-
-```
-chunk_size = 800
-overlap = 100
-```
+1. **Resposta da LLM** — streaming da resposta gerada
+2. **Busca vetorial** — cards com receitas, ingredientes como chips, imagens do S3
 
 ---
 
-## 3. Geração de Embeddings
+# 6. API Backend
 
-Embeddings gerados usando **Cohere Embeddings v4**.
-
-Cada receita vira um vetor semântico.
-
----
-
-## 4. Armazenamento Vetorial
-
-Os vetores são armazenados no **Amazon S3** como vector store.
-
-Estrutura:
-
-```
-s3://recipe-rag/
-
-vectors/
-metadata/
-chunks/
-images/
-```
-
-Metadados armazenados:
-
-```
-recipe_title
-ingredients
-image_path
-instructions
-```
+| Endpoint | Descrição |
+|---------|-----------|
+| `POST /search` | Busca + resposta LLM (síncrono) |
+| `POST /retrieve` | Apenas busca vetorial |
+| `POST /search/stream` | Busca + resposta LLM em streaming (SSE) |
 
 ---
 
-# 5. Pipeline de Consulta
+# 7. Testes
 
-Quando o usuário faz uma pergunta:
-
-1. pergunta → embedding
-2. busca vetorial
-3. recuperação das receitas mais próximas
-
-Configuração:
-
-```
-top_k = 3
+```bash
+pytest -v
 ```
 
-Retorna:
-
-* receita mais similar
-* ingredientes
-* instruções
-* imagem
-
----
-
-# 6. Interface do Usuário
-
-Interface construída com **Streamlit**.
-
-A interface será visual e clara.
-
-Layout:
-
-```
----------------------------------
-🍳 AI Recipe Assistant
----------------------------------
-
-[ Campo de busca ]
-
-Exemplo:
-"Tenho frango e arroz"
-
-[ botão buscar ]
-
----------------------------------
-
-Resultado
-
-Imagem da receita
-
-Nome da receita
-
-Ingredientes
-
-Modo de preparo
-```
-
----
-
-# 7. Visualização da Receita
-
-A interface mostra claramente:
-
-* imagem da receita
-* ingredientes
-* instruções
-* similaridade encontrada
-
-Exemplo:
-
-```
-Recipe Found
-
-Chicken and Rice With Leeks
-
-Ingredients
-- chicken thighs
-- rice
-- leek
-- butter
-
-Instructions
-1. Season chicken
-2. Cook rice
-3. Combine ingredients
-```
-
-Imagem exibida usando o campo:
-
-```
-Image_Name
-```
-
----
-
-# 8. API Backend
-
-Endpoints principais:
-
-### Upload dataset
-
-```
-POST /ingest
-```
-
-Processa CSV e gera embeddings.
-
----
-
-### Consulta
-
-```
-POST /search
-```
-
-Recebe:
-
-```
-{
-  "query": "frango e batata"
-}
-```
-
-Retorna:
-
-```
-recipe
-ingredients
-instructions
-image
-score
-```
-
----
-
-# 9. Infraestrutura Cloud
-
-Infraestrutura criada com **Terraform**.
-
-Recursos:
-
-* S3 bucket
-* Lambda
-* API Gateway
-* IAM roles
-
----
-
-# 10. CI/CD
-
-Pipeline de deploy:
-
-* **GitHub Actions**
-* **AWS CodePipeline**
-
-Fluxo:
-
-```
-Push GitHub
-↓
-Testes automáticos
-↓
-Build Docker
-↓
-Deploy Lambda
-```
-
----
-
-# 11. Estrutura do Projeto
-
-```
-recipe-rag/
-
-data/
-recipes.csv
-images/
-
-api/
-main.py
-rag_pipeline.py
-
-frontend/
-streamlit_app.py
-
-tests/
-
-terraform/
-
-Dockerfile
-requirements.txt
-```
-
----
-
-# 12. Resultado Final
-
-O sistema permitirá:
-
-* busca semântica de receitas
-* recomendação baseada em ingredientes
-* visualização de imagens das receitas
-* consulta rápida em milhares de receitas
-* arquitetura escalável na AWS
-
----
-
-Se quiser, posso também te mostrar **uma arquitetura ainda mais forte desse projeto (nível FAANG / big tech)** adicionando:
-
-* **cache vetorial**
-* **reranking semântico**
-* **busca híbrida (BM25 + embeddings)**
-* **ranking de receitas por ingredientes disponíveis**
-
-que deixaria o projeto **muito mais forte para portfólio de AI Engineer**.
+Os testes cobrem:
+- Configuração (`test_config.py`)
+- Pipeline RAG com mocks (`test_rag_pipeline.py`)
+- Endpoints FastAPI (`test_main_search.py`)
+- Métricas do índice (`test_index_metrics.py`)
+- Scripts de ingestão e upload (`test_ingest_vectors_s3.py`, `test_upload_images_s3.py`)
+- Frontend — funções auxiliares (`test_streamlit_app_smoke.py`)
+- Contrato da API (`test_local_flow_smoke.py`)

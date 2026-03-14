@@ -6,6 +6,7 @@ import io
 import json
 import tempfile
 import zipfile
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,17 +29,17 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--zip-path", required=True)
     parser.add_argument("--bucket", required=True)
-    parser.add_argument("--region", default="us-east-1")
-    parser.add_argument("--max-rows", type=int, default=1000)
-    parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--vectors-prefix", default="vectors")
-    parser.add_argument("--metadata-prefix", default="metadata")
-    parser.add_argument("--output-dimension", type=int, default=1024)
-    parser.add_argument("--bedrock-model-id", default="amazon.titan-embed-text-v2:0")
+    parser.add_argument("--region", required=True)
+    parser.add_argument("--max-rows", type=int, required=True)
+    parser.add_argument("--batch-size", type=int, required=True)
+    parser.add_argument("--workers", type=int, required=True)
+    parser.add_argument("--vectors-prefix", required=True)
+    parser.add_argument("--metadata-prefix", required=True)
+    parser.add_argument("--output-dimension", type=int, required=True)
+    parser.add_argument("--bedrock-model-id", required=True)
     parser.add_argument("--vector-bucket-name", required=True)
     parser.add_argument("--vector-index-name", required=True)
-    parser.add_argument("--checkpoint-key", default="metadata/checkpoints/ingest_checkpoint.json")
+    parser.add_argument("--checkpoint-key", required=True)
     return parser.parse_args()
 
 
@@ -216,6 +217,7 @@ def main() -> None:
     processed = 0
     success = 0
     failed = 0
+    _counter_lock = threading.Lock()
 
     batch_docs = list(chunked(docs, args.batch_size))
 
@@ -226,11 +228,9 @@ def main() -> None:
         metadata_rows = []
         put_payload = []
         for item, vector in zip(batch, vectors):
-            processed += 1
             vector_f32 = np.asarray(vector, dtype=np.float32).tolist()
             put_payload.append({"key": str(item.row_id), "data": {"float32": vector_f32}})
             metadata_rows.append(item.metadata)
-            success += 1
         mkey = f"{args.metadata_prefix.rstrip('/')}/part-{batch_index:05d}.jsonl"
         s3vectors.put_vectors(
             vectorBucketName=args.vector_bucket_name,
@@ -238,12 +238,16 @@ def main() -> None:
             vectors=put_payload,
         )
         save_jsonl_part(s3, args.bucket, mkey, metadata_rows)
-        s3_put_json(
-            s3,
-            args.bucket,
-            args.checkpoint_key,
-            {"last_batch": batch_index, "processed": processed, "success": success, "failed": failed},
-        )
+        # CONCEITO: Lock protege contadores compartilhados entre threads.
+        with _counter_lock:
+            processed += len(batch)
+            success += len(batch)
+            s3_put_json(
+                s3,
+                args.bucket,
+                args.checkpoint_key,
+                {"last_batch": batch_index, "processed": processed, "success": success, "failed": failed},
+            )
 
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures = {pool.submit(process_batch, idx, batch): idx for idx, batch in enumerate(batch_docs)}

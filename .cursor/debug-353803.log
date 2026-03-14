@@ -1,0 +1,5 @@
+{"sessionId":"353803","runId":"terminal-open-zsh","hypothesisId":"H5","location":"~/.zshrc:startup","message":"zsh-start","data":{"hasConda":false},"timestamp":0}
+{"sessionId":"353803","runId":"terminal-open-zsh","hypothesisId":"H6","location":"~/.zshrc:conda-hook","message":"conda-sh-sourced","data":{"source":"conda.sh"},"timestamp":0}
+{"sessionId":"353803","runId":"terminal-open-zsh","hypothesisId":"H7","location":"~/.zshrc:conda-activate","message":"activate-attempted","data":{"condaDefaultEnv":"py-global"},"timestamp":0}
+{"sessionId":"353803","runId":"terminal-open-zsh","hypothesisId":"H8","location":"~/.zshrc:prompt-state","message":"env-visible-check","data":{"condaDefaultEnv":"py-global"},"timestamp":0}
+{"sessionId":"353803","runId":"terminal-open-zsh","hypothesisId":"H8","location":"~/.zshrc:prompt-template","message":"prompt-template-check","data":{"hasEnvToken":false},"timestamp":0}

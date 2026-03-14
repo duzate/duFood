@@ -6,3 +6,6 @@ python-dotenv
 pytest
 httpx
 tenacity
+numpy
+mangum
+ruff
