@@ -144,6 +144,26 @@ jobs:
             --bucket dufood-tfstate-710857569810 \
             --versioning-configuration Status=Enabled || true
 
+      # CONCEITO (Cleanup Legado):
+      #   Recursos criados em runs antigos (sem state) podem bloquear o Terraform.
+      #   Limpamos o que for "lixo" via CLI para garantir um deploy limpo.
+      - name: 🧹 Limpeza de recursos legados (User/Attachments)
+        run: |
+          ENV="${{ env.TF_ENV }}"
+          PROJECT="dufood"
+          USER_NAME="${PROJECT}-${ENV}-app-user"
+          
+          echo "Verificando se o usuário legado $USER_NAME existe..."
+          if aws iam get-user --user-name "$USER_NAME" >/dev/null 2>&1; then
+            echo "Usuário encontrado. Removendo attachments de policy..."
+            # Lista e remove todos os attachments do user
+            for policy_arn in $(aws iam list-attached-user-policies --user-name "$USER_NAME" --query "AttachedPolicies[].PolicyArn" --output text); do
+              aws iam detach-user-policy --user-name "$USER_NAME" --policy-arn "$policy_arn"
+            done
+            echo "Deletando usuário $USER_NAME..."
+            aws iam delete-user --user-name "$USER_NAME" | true
+          fi
+
       - name: 🏗️ Terraform Init
         working-directory: infra
         run: |
@@ -153,7 +173,6 @@ jobs:
       # CONCEITO (terraform import):
       #   Importa recursos que JÁ existem na AWS para o state do Terraform.
       #   Necessário quando recursos foram criados em runs anteriores sem state.
-      #   "|| true" garante que não falhe se o recurso já estiver no state.
       - name: 📥 Importar recursos existentes para o state
         working-directory: infra
         env:
@@ -164,19 +183,25 @@ jobs:
           PROJECT="dufood"
 
           terraform import "aws_s3_bucket.data" "${PROJECT}-data-${ENV}" 2>/dev/null || true
-
           terraform import "aws_iam_role.lambda_exec" "${PROJECT}-${ENV}-lambda-role" 2>/dev/null || true
+          terraform import "aws_lambda_function.api" "${PROJECT}-${ENV}-api" 2>/dev/null || true
 
           POLICY_ARN=$(aws iam list-policies \
             --query "Policies[?PolicyName=='${PROJECT}-${ENV}-app-policy'].Arn" \
             --output text)
-          [ -n "$POLICY_ARN" ] && terraform import "aws_iam_policy.app_policy" "$POLICY_ARN" 2>/dev/null || true
-
-          terraform import "aws_lambda_function.api" "${PROJECT}-${ENV}-api" 2>/dev/null || true
+          if [ -n "$POLICY_ARN" ] && [ "$POLICY_ARN" != "None" ]; then
+            terraform import "aws_iam_policy.app_policy" "$POLICY_ARN" 2>/dev/null || true
+            terraform import "aws_iam_role_policy_attachment.lambda_app" "${PROJECT}-${ENV}-lambda-role/$POLICY_ARN" 2>/dev/null || true
+          fi
 
           terraform import "aws_iam_role_policy_attachment.lambda_logs" \
             "${PROJECT}-${ENV}-lambda-role/arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" \
             2>/dev/null || true
+
+          API_ID=$(aws apigatewayv2 get-apis --query "Items[?Name=='${PROJECT}-${ENV}-api'].ApiId" --output text)
+          if [ -n "$API_ID" ] && [ "$API_ID" != "None" ]; then
+            terraform import "aws_apigatewayv2_api.api" "$API_ID" 2>/dev/null || true
+          fi
 
       - name: 📋 Terraform Plan
         working-directory: infra
