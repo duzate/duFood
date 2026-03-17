@@ -166,12 +166,6 @@ def embed_batch(client, model_id: str, texts: List[str], output_dimension: int) 
     return extract_embeddings(parsed)
 
 
-def save_jsonl_part(s3_client, bucket: str, key: str, rows: List[dict]) -> None:
-    stream = io.StringIO()
-    for row in rows:
-        stream.write(json.dumps(row, ensure_ascii=True))
-        stream.write("\n")
-    s3_client.put_object(Bucket=bucket, Key=key, Body=stream.getvalue().encode("utf-8"), ContentType="application/x-ndjson")
 
 
 def ensure_s3vectors_resources(s3vectors_client, vector_bucket_name: str, vector_index_name: str, output_dimension: int) -> None:
@@ -188,10 +182,16 @@ def ensure_s3vectors_resources(s3vectors_client, vector_bucket_name: str, vector
             dataType="float32",
             dimension=output_dimension,
             distanceMetric="cosine",
+            metadataConfiguration={
+                "nonFilterableMetadataKeys": ["ingredients", "instructions"]
+            },
         )
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") != "ConflictException":
             raise
+        # If it exists but we need to update it, we might need to delete and recreate.
+        # For now, I'll assume we delete it manually or force it here.
+        pass
 
 
 def main() -> None:
@@ -223,31 +223,37 @@ def main() -> None:
 
     def process_batch(batch_index: int, batch: Sequence[RowDoc]) -> None:
         nonlocal processed, success, failed
-        texts = [item.text for item in batch]
-        vectors = embed_batch(bedrock, args.bedrock_model_id, texts, args.output_dimension)
-        metadata_rows = []
-        put_payload = []
-        for item, vector in zip(batch, vectors):
-            vector_f32 = np.asarray(vector, dtype=np.float32).tolist()
-            put_payload.append({"key": str(item.row_id), "data": {"float32": vector_f32}})
-            metadata_rows.append(item.metadata)
-        mkey = f"{args.metadata_prefix.rstrip('/')}/part-{batch_index:05d}.jsonl"
-        s3vectors.put_vectors(
-            vectorBucketName=args.vector_bucket_name,
-            indexName=args.vector_index_name,
-            vectors=put_payload,
-        )
-        save_jsonl_part(s3, args.bucket, mkey, metadata_rows)
-        # CONCEITO: Lock protege contadores compartilhados entre threads.
-        with _counter_lock:
-            processed += len(batch)
-            success += len(batch)
-            s3_put_json(
-                s3,
-                args.bucket,
-                args.checkpoint_key,
-                {"last_batch": batch_index, "processed": processed, "success": success, "failed": failed},
+        try:
+            texts = [item.text for item in batch]
+            vectors = embed_batch(bedrock, args.bedrock_model_id, texts, args.output_dimension)
+            put_payload = []
+            for item, vector in zip(batch, vectors):
+                vector_f32 = np.asarray(vector, dtype=np.float32).tolist()
+                put_payload.append(
+                    {
+                        "key": str(item.row_id),
+                        "data": {"float32": vector_f32},
+                        "metadata": item.metadata,
+                    }
+                )
+            s3vectors.put_vectors(
+                vectorBucketName=args.vector_bucket_name,
+                indexName=args.vector_index_name,
+                vectors=put_payload,
             )
+            # CONCEITO: Lock protege contadores compartilhados entre threads.
+            with _counter_lock:
+                processed += len(batch)
+                success += len(batch)
+                s3_put_json(
+                    s3,
+                    args.bucket,
+                    args.checkpoint_key,
+                    {"last_batch": batch_index, "processed": processed, "success": success, "failed": failed},
+                )
+        except Exception as e:
+            print(f"Error in batch {batch_index}: {e}")
+            raise
 
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures = {pool.submit(process_batch, idx, batch): idx for idx, batch in enumerate(batch_docs)}

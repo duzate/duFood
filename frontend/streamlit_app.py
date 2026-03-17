@@ -1,13 +1,9 @@
 """Frontend Streamlit para o Assistente de Receitas RAG.
 
-CONCEITO: O frontend é a camada de apresentação — ele NÃO acessa serviços AWS
-diretamente. Toda lógica de busca e geração de resposta passa pela API FastAPI.
-Isso garante separação de responsabilidades (frontend vs backend).
-
 Fluxo:
 1. Usuário digita query → frontend chama POST /search/stream (SSE)
 2. API retorna resultados vetoriais + tokens da LLM em streaming
-3. Frontend renderiza resultados e resposta progressivamente
+3. Frontend renderiza resposta da LLM e cards de receita com imagem hero
 """
 from __future__ import annotations
 
@@ -15,6 +11,7 @@ import html
 import json
 import os
 import re
+import textwrap
 from pathlib import Path
 from typing import Iterator
 
@@ -26,149 +23,39 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-API_SEARCH_URL = os.getenv("API_SEARCH_URL")
+API_SEARCH_URL = os.getenv("API_SEARCH_URL", "")
+TOP_K_DEFAULT = int(os.getenv("TOP_K_DEFAULT", "3"))
+
 if not API_SEARCH_URL:
     raise ValueError("Variavel obrigatoria ausente: API_SEARCH_URL")
-TOP_K_DEFAULT = os.getenv("TOP_K_DEFAULT")
-if not TOP_K_DEFAULT:
-    raise ValueError("Variavel obrigatoria ausente: TOP_K_DEFAULT")
-TOP_K_DEFAULT = int(TOP_K_DEFAULT)
 
 
-def _stream_url_from_search_url(search_url: str) -> str:
-    """Deriva a URL do endpoint /search/stream a partir da URL de search."""
+# ── URL helpers ───────────────────────────────────────────────────────────────
+
+def _stream_url(search_url: str) -> str:
     base = search_url.rstrip("/")
-    if base.endswith("/search"):
-        return f"{base}/stream"
-    return f"{base}/search/stream"
+    return f"{base}/stream" if base.endswith("/search") else f"{base}/search/stream"
 
 
-def _retrieve_url_from_search_url(search_url: str) -> str:
-    """Deriva a URL do endpoint /retrieve a partir da URL de search."""
+def _retrieve_url(search_url: str) -> str:
     base = search_url.rstrip("/")
-    if base.endswith("/search"):
-        return f"{base[:-7]}/retrieve"
-    return f"{base}/retrieve"
+    return f"{base[:-7]}/retrieve" if base.endswith("/search") else f"{base}/retrieve"
 
 
-def _split_ingredients(raw: str) -> list[str]:
-    """Quebra a string de ingredientes em tokens individuais.
-
-    O dataset Kaggle armazena ingredientes como listas Python em string:
-    "['salt', 'pepper', 'chicken thighs']"
-    Esta função limpa colchetes, aspas e espaços extras.
-    """
-    if not raw:
-        return []
-    # Remove colchetes de lista Python: [ ]
-    cleaned = raw.strip().strip("[]")
-    # Separa por vírgula, ponto-e-vírgula ou quebra de linha
-    tokens = re.split(r"[,;\n]+", cleaned)
-    # Limpa aspas simples/duplas e espaços extras de cada token
-    result = []
-    for token in tokens:
-        t = token.strip().strip("'\"").strip()
-        if t:
-            # Capitaliza primeira letra para apresentação uniforme
-            result.append(t[0].upper() + t[1:] if len(t) > 1 else t.upper())
-    return result[:18]
-
-
-def _render_ingredients(raw: str) -> None:
-    """Renderiza ingredientes em grid de mini-cards com ícones."""
-    tokens = _split_ingredients(raw)
-    if not tokens:
-        st.write(raw or "-")
-        return
-    count = len(tokens)
-    cards = "".join(
-        f"<div class='ing-card'>"
-        f"<span class='ing-dot'></span>"
-        f"<span class='ing-text'>{html.escape(token)}</span>"
-        f"</div>"
-        for token in tokens
-    )
-    st.markdown(
-        f"<div class='ing-header'>"
-        f"<span class='ing-count'>{count} ingrediente{'s' if count != 1 else ''}</span>"
-        f"</div>"
-        f"<div class='ing-grid'>{cards}</div>",
-        unsafe_allow_html=True,
-    )
-
-
-def _split_instructions(raw: str) -> list[str]:
-    """Quebra texto de instruções em etapas individuais.
-
-    O dataset armazena todas as instruções como um bloco de texto corrido.
-    Separamos por ponto final seguido de espaço + maiúscula, ou por quebra de linha.
-    """
-    if not raw:
-        return []
-    # Primeiro tenta separar por quebras de linha
-    lines = [line.strip() for line in raw.strip().split("\n") if line.strip()]
-    if len(lines) > 1:
-        return lines
-    # Se veio tudo em uma linha, separa por ". " seguido de maiúscula
-    steps = re.split(r'\.\s+(?=[A-Z])', raw.strip())
-    result = []
-    for s in steps:
-        s = s.strip().rstrip(".")
-        if s:
-            result.append(s + ".")
-    return result if len(result) > 1 else [raw.strip()]
-
-
-def _render_instructions(raw: str) -> None:
-    """Renderiza instruções como etapas numeradas com visual de timeline."""
-    steps = _split_instructions(raw)
-    if not steps:
-        st.write(raw or "-")
-        return
-    count = len(steps)
-    if count == 1:
-        st.markdown(
-            f"<div class='instructions-text'>{html.escape(steps[0])}</div>",
-            unsafe_allow_html=True,
-        )
-        return
-    cards = "".join(
-        f"<div class='step-card'>"
-        f"<span class='step-num'>{i}</span>"
-        f"<span class='step-text'>{html.escape(step)}</span>"
-        f"</div>"
-        for i, step in enumerate(steps, start=1)
-    )
-    st.markdown(
-        f"<div class='step-header'>"
-        f"<span class='step-badge'>{count} etapas</span>"
-        f"</div>"
-        f"<div class='step-list'>{cards}</div>",
-        unsafe_allow_html=True,
-    )
-
+# ── S3 presigned URL ──────────────────────────────────────────────────────────
 
 @st.cache_resource
 def _s3_client():
-    """Cliente S3 cacheado — usado apenas para gerar URLs pre-assinadas de imagens."""
     return boto3.client("s3", region_name=os.getenv("AWS_REGION"))
 
 
-def _to_http_image_url(image_url: str) -> str:
-    """Converte URL s3:// em URL HTTP pre-assinada para exibir imagens no browser.
-
-    CONCEITO: URLs s3:// não são acessíveis pelo browser diretamente.
-    Usamos generate_presigned_url para criar uma URL temporária (1h) que
-    permite acesso público sem expor credenciais.
-    """
-    if not image_url:
+def _presign(image_url: str) -> str:
+    if not image_url or not image_url.startswith("s3://"):
+        return image_url or ""
+    parts = image_url[5:].split("/", 1)
+    if len(parts) < 2:
         return ""
-    if not image_url.startswith("s3://"):
-        return image_url
-    bucket_and_key = image_url[5:]
-    if "/" not in bucket_and_key:
-        return ""
-    bucket, key = bucket_and_key.split("/", 1)
+    bucket, key = parts
     try:
         return _s3_client().generate_presigned_url(
             "get_object",
@@ -179,512 +66,411 @@ def _to_http_image_url(image_url: str) -> str:
         return ""
 
 
-def _similarity_bar(similarity: float) -> str:
-    """Gera uma barra de progresso visual para o score de similaridade."""
-    pct = max(0, min(100, int(similarity * 100)))
-    if pct >= 70:
-        color = "#10b981"  # verde
-    elif pct >= 40:
-        color = "#f59e0b"  # amarelo
-    else:
-        color = "#ef4444"  # vermelho
-    return (
-        f"<div class='sim-bar-wrap'>"
-        f"<div class='sim-bar-bg'>"
-        f"<div class='sim-bar-fill' style='width:{pct}%; background:{color};'></div>"
-        f"</div>"
-        f"<span class='sim-bar-label'>{similarity:.0%}</span>"
-        f"</div>"
-    )
+# ── Text parsers ──────────────────────────────────────────────────────────────
+
+def _parse_ingredients(raw: str) -> list[str]:
+    if not raw:
+        return []
+    tokens = re.split(r"[,;\n]+", raw.strip().strip("[]"))
+    result = []
+    for t in tokens:
+        t = t.strip().strip("'\"").strip()
+        if t:
+            result.append(t[0].upper() + t[1:] if len(t) > 1 else t.upper())
+    return result[:18]
 
 
-# ── Layout & Estilo ──────────────────────────────────────────────────────────
+def _parse_steps(raw: str) -> list[str]:
+    if not raw:
+        return []
+    lines = [l.strip() for l in raw.strip().splitlines() if l.strip()]
+    if len(lines) > 1:
+        return lines
+    parts = re.split(r'\.\s+(?=[A-Z])', raw.strip())
+    steps = [s.strip().rstrip(".") + "." for s in parts if s.strip()]
+    return steps if len(steps) > 1 else [raw.strip()]
+
+
+# ── Page config ───────────────────────────────────────────────────────────────
 
 st.set_page_config(
     page_title="duFood — AI Recipe Assistant",
-    page_icon="🍳",
+    page_icon="🔥",
     layout="centered",
 )
 
-st.markdown(
-    """
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+# ── Design System (CSS) ───────────────────────────────────────────────────────
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap');
 
-    /* ── Reset & Global ───────────────────────────────── */
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body, [class*="css"] { font-family: 'Inter', sans-serif !important; }
+/* Reset & Global */
+* { box-sizing: border-box; }
+html, body, [class*="css"] {
+    font-family: 'Outfit', sans-serif !important;
+}
 
-    .stApp {
-        background: linear-gradient(160deg, #0a0f1a 0%, #0f172a 40%, #111827 100%);
-    }
+.stApp {
+    background-color: #030508;
+    background-image: 
+        radial-gradient(at 0% 0%, rgba(249, 115, 22, 0.05) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(251, 191, 36, 0.03) 0px, transparent 50%);
+}
 
-    /* ── Hero Header ──────────────────────────────────── */
-    .hero {
-        text-align: center;
-        padding: 2rem 0 0.5rem 0;
-    }
-    .hero-icon {
-        font-size: 3rem;
-        margin-bottom: 0.5rem;
-        display: block;
-        animation: float 3s ease-in-out infinite;
-    }
-    @keyframes float {
-        0%, 100% { transform: translateY(0); }
-        50% { transform: translateY(-6px); }
-    }
-    .hero-title {
-        font-size: 2.2rem;
-        font-weight: 800;
-        background: linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #f472b6 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        background-clip: text;
-        margin: 0;
-        letter-spacing: -0.5px;
-    }
-    .hero-subtitle {
-        color: #64748b;
-        font-size: 0.95rem;
-        margin-top: 0.4rem;
-        font-weight: 400;
-    }
+.block-container {
+    padding-top: 4rem !important;
+    padding-bottom: 6rem !important;
+    max-width: 850px !important;
+}
 
-    /* ── Tech Stack Badges ────────────────────────────── */
-    .tech-badges {
-        display: flex;
-        justify-content: center;
-        gap: 0.5rem;
-        flex-wrap: wrap;
-        margin: 1rem 0 1.5rem 0;
-    }
-    .tech-badge {
-        background: rgba(30, 41, 59, 0.7);
-        border: 1px solid #334155;
-        color: #94a3b8;
-        font-size: 0.72rem;
-        font-weight: 500;
-        padding: 0.25rem 0.65rem;
-        border-radius: 999px;
-        letter-spacing: 0.02em;
-        transition: all 0.2s ease;
-    }
-    .tech-badge:hover {
-        border-color: #60a5fa;
-        color: #e2e8f0;
-        background: rgba(96, 165, 250, 0.08);
-    }
+/* ── Typography ── */
+.hero-title {
+    font-size: 5rem;
+    font-weight: 800;
+    text-align: center;
+    background: linear-gradient(to right, #f97316, #fbbf24);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    letter-spacing: -3px;
+    margin-bottom: 0.5rem;
+    filter: drop-shadow(0 0 30px rgba(249, 115, 22, 0.15));
+}
 
-    /* ── Divider ──────────────────────────────────────── */
-    .grad-divider {
-        height: 1px;
-        background: linear-gradient(90deg, transparent, #334155 30%, #60a5fa 50%, #334155 70%, transparent);
-        margin: 0.5rem 0 1.5rem 0;
-        border: none;
-    }
+.hero-sub {
+    text-align: center;
+    color: #4b5563;
+    font-size: 1.1rem;
+    font-weight: 300;
+    letter-spacing: 0.05em;
+    margin-bottom: 3rem;
+}
 
-    /* ── Section Titles ───────────────────────────────── */
-    .section-title {
-        font-size: 1rem;
-        font-weight: 600;
-        color: #e2e8f0;
-        margin-bottom: 0.75rem;
-        display: flex;
-        align-items: center;
-        gap: 0.4rem;
-    }
-    .section-title .icon { font-size: 1.1rem; }
+/* ── Search Bar (Premium) ── */
+[data-testid="stForm"] {
+    background: rgba(15, 23, 42, 0.4) !important;
+    border: 1px solid rgba(255, 255, 255, 0.05) !important;
+    border-radius: 30px !important;
+    padding: 0.6rem 0.6rem 0.6rem 2rem !important;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    margin-bottom: 4rem;
+}
 
-    /* ── Similarity Bar ───────────────────────────────── */
-    .sim-bar-wrap {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin: 0.2rem 0 0.5rem 0;
-    }
-    .sim-bar-bg {
-        flex: 1;
-        height: 6px;
-        background: #1e293b;
-        border-radius: 999px;
-        overflow: hidden;
-    }
-    .sim-bar-fill {
-        height: 100%;
-        border-radius: 999px;
-        transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .sim-bar-label {
-        font-size: 0.78rem;
-        font-weight: 600;
-        color: #94a3b8;
-        min-width: 3rem;
-        text-align: right;
-    }
+.stTextInput input {
+    background: transparent !important;
+    border: none !important;
+    color: #f3f4f6 !important;
+    font-size: 1.2rem !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+}
 
-    /* ── Recipe Card ──────────────────────────────────── */
-    .recipe-meta {
-        color: #64748b;
-        font-size: 0.82rem;
-        margin-bottom: 0.25rem;
-        font-weight: 500;
-    }
-    /* ── Ingredients Grid ─────────────────────────────── */
-    .ing-header {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin-bottom: 0.5rem;
-    }
-    .ing-count {
-        background: linear-gradient(135deg, #a78bfa22 0%, #60a5fa22 100%);
-        border: 1px solid #a78bfa44;
-        color: #a78bfa;
-        font-size: 0.7rem;
-        font-weight: 600;
-        padding: 0.15rem 0.55rem;
-        border-radius: 999px;
-        letter-spacing: 0.03em;
-        text-transform: uppercase;
-    }
-    .ing-grid {
-        display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-        margin-bottom: 0.75rem;
-    }
-    .ing-card {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.5rem;
-        background: rgba(15, 23, 42, 0.6);
-        border: 1px solid #1e293b;
-        border-radius: 10px;
-        padding: 0.4rem 0.7rem;
-        transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-        cursor: default;
-    }
-    .ing-card:hover {
-        border-color: #a78bfa;
-        background: rgba(167, 139, 250, 0.06);
-        box-shadow: 0 2px 8px rgba(167, 139, 250, 0.1);
-    }
-    .ing-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: linear-gradient(135deg, #a78bfa, #60a5fa);
-        flex-shrink: 0;
-        margin-top: 0.45rem;
-    }
-    .ing-card:hover .ing-dot {
-        box-shadow: 0 0 6px #a78bfa88;
-    }
-    .ing-text {
-        color: #cbd5e1;
-        font-size: 0.82rem;
-        font-weight: 450;
-        line-height: 1.45;
-    }
-    .ing-card:hover .ing-text {
-        color: #e2e8f0;
-    }
+.stTextInput input:focus {
+    box-shadow: none !important;
+    outline: none !important;
+}
 
-    /* ── Instructions Steps ───────────────────────────── */
-    .step-header {
-        display: flex;
-        align-items: center;
-        margin-bottom: 0.5rem;
-    }
-    .step-badge {
-        background: linear-gradient(135deg, #10b98122 0%, #60a5fa22 100%);
-        border: 1px solid #10b98144;
-        color: #10b981;
-        font-size: 0.7rem;
-        font-weight: 600;
-        padding: 0.15rem 0.55rem;
-        border-radius: 999px;
-        letter-spacing: 0.03em;
-        text-transform: uppercase;
-    }
-    .step-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.3rem;
-        margin-bottom: 0.5rem;
-    }
-    .step-card {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.6rem;
-        background: rgba(15, 23, 42, 0.45);
-        border: 1px solid #1e293b;
-        border-radius: 10px;
-        padding: 0.5rem 0.7rem;
-        transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .step-card:hover {
-        border-color: #10b981;
-        background: rgba(16, 185, 129, 0.04);
-    }
-    .step-num {
-        flex-shrink: 0;
-        width: 22px;
-        height: 22px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.7rem;
-        font-weight: 700;
-        color: #10b981;
-        background: rgba(16, 185, 129, 0.12);
-        border: 1px solid #10b98133;
-        border-radius: 50%;
-    }
-    .step-text {
-        color: #cbd5e1;
-        font-size: 0.82rem;
-        line-height: 1.5;
-    }
-    .step-card:hover .step-text {
-        color: #e2e8f0;
-    }
-    .image-card {
-        border-radius: 14px;
-        overflow: hidden;
-        border: 1px solid #1e293b;
-        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-        transition: transform 0.3s ease, box-shadow 0.3s ease;
-    }
-    .image-card:hover {
-        transform: scale(1.02);
-        box-shadow: 0 8px 30px rgba(96, 165, 250, 0.15);
-    }
-    .image-card img {
-        display: block;
-        width: 100%;
-        height: auto;
-        object-fit: cover;
-    }
-    .recipe-block {
-        background: rgba(15, 23, 42, 0.5);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        border: 1px solid #1e293b;
-        border-radius: 14px;
-        padding: 1rem;
-    }
-    .recipe-block h4 {
-        font-size: 0.85rem;
-        font-weight: 600;
-        color: #94a3b8;
-        margin: 0 0 0.3rem 0;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-    }
-    .instructions-text {
-        color: #cbd5e1;
-        font-size: 0.88rem;
-        line-height: 1.6;
-    }
+[data-testid="stFormSubmitButton"] button {
+    background: linear-gradient(135deg, #f97316 0%, #ea580c 100%) !important;
+    color: white !important;
+    border: none !important;
+    border-radius: 24px !important;
+    font-weight: 600 !important;
+    font-size: 1rem !important;
+    padding: 0.8rem 2.5rem !important;
+    height: auto !important;
+    transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) !important;
+}
 
-    /* ── Footer ───────────────────────────────────────── */
-    .footer {
-        text-align: center;
-        margin-top: 3rem;
-        padding: 1.5rem 0 1rem 0;
-        border-top: 1px solid #1e293b;
-    }
-    .footer-text {
-        color: #475569;
-        font-size: 0.78rem;
-        font-weight: 400;
-    }
-    .footer-tech {
-        color: #64748b;
-        font-size: 0.72rem;
-        margin-top: 0.3rem;
-    }
+[data-testid="stFormSubmitButton"] button:hover {
+    transform: scale(1.05);
+    box-shadow: 0 0 20px rgba(249, 115, 22, 0.4) !important;
+}
 
-    /* ── Streamlit overrides ──────────────────────────── */
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 0.5rem;
-    }
-    .stTabs [data-baseweb="tab"] {
-        border-radius: 8px;
-        padding: 0.5rem 1rem;
-        font-weight: 500;
-    }
-    [data-testid="stForm"] {
-        background: rgba(15, 23, 42, 0.4);
-        border: 1px solid #1e293b;
-        border-radius: 14px;
-        padding: 1rem 1.25rem;
-    }
-    .stNumberInput label, .stTextInput label {
-        font-weight: 500 !important;
-        color: #94a3b8 !important;
-        font-size: 0.88rem !important;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+/* ── LLM Response (Glass) ── */
+.llm-box {
+    background: rgba(249, 115, 22, 0.03);
+    border: 1px solid rgba(249, 115, 22, 0.1);
+    border-radius: 24px;
+    padding: 2rem;
+    position: relative;
+    overflow: hidden;
+    margin-bottom: 3rem;
+}
 
-# ── Hero ─────────────────────────────────────────────────────────────────────
+.llm-box::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; width: 100%; height: 2px;
+    background: linear-gradient(to right, transparent, #f97316, transparent);
+    opacity: 0.5;
+}
 
-st.markdown(
-    """
-    <div class="hero">
-        <span class="hero-icon">🍳</span>
-        <h1 class="hero-title">duFood</h1>
-        <p class="hero-subtitle">Assistente de receitas com IA — busca semântica e geração via LLM</p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+.llm-label {
+    color: #f97316;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    margin-bottom: 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
 
-st.markdown(
-    """
-    <div class="tech-badges">
-        <span class="tech-badge">🔷 FastAPI</span>
-        <span class="tech-badge">🧠 Amazon Bedrock</span>
-        <span class="tech-badge">📦 S3 Vectors</span>
-        <span class="tech-badge">🐍 Python</span>
-        <span class="tech-badge">🎯 RAG Pipeline</span>
-        <span class="tech-badge">📡 SSE Streaming</span>
-    </div>
-    <div class="grad-divider"></div>
-    """,
-    unsafe_allow_html=True,
-)
+/* ── Carousel & Cards ── */
+.carousel-wrapper {
+    margin-bottom: 4rem;
+}
 
-# ── Search Form ──────────────────────────────────────────────────────────────
+.carousel-content {
+    display: flex;
+    gap: 2rem;
+    overflow-x: auto;
+    padding: 1rem 0 3rem;
+    scrollbar-width: none;
+    scroll-snap-type: x mandatory;
+}
 
-with st.form("recipe-search-form"):
-    query = st.text_input(
-        "🔎  O que você quer cozinhar?",
-        placeholder="Ex: frango com arroz e legumes",
+.carousel-content::-webkit-scrollbar { display: none; }
+
+.carousel-slide {
+    flex: 0 0 450px;
+    scroll-snap-align: center;
+}
+
+.recipe-card {
+    background: #0d1117;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 24px;
+    overflow: hidden;
+    height: 100%;
+    transition: all 0.4s ease;
+}
+
+.recipe-card:hover {
+    border-color: rgba(249, 115, 22, 0.3);
+    transform: translateY(-8px);
+    box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+}
+
+.recipe-hero {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16/10;
+}
+
+.recipe-hero img {
+    width: 100%; height: 100%; object-fit: cover;
+}
+
+.recipe-hero-overlay {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to bottom, transparent 40%, rgba(3, 5, 8, 0.95) 100%);
+}
+
+.recipe-hero-meta {
+    position: absolute;
+    bottom: 1.5rem; left: 1.5rem; right: 1.5rem;
+}
+
+.recipe-hero-title {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: white;
+    line-height: 1.2;
+}
+
+.sim-pill {
+    position: absolute;
+    top: 1rem; right: 1rem;
+    padding: 0.4rem 1rem;
+    border-radius: 99px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    backdrop-filter: blur(10px);
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.2);
+}
+
+.sim-pill.high { color: #10b981; border-color: rgba(16, 185, 129, 0.3); }
+
+/* ── Tabs Custom ── */
+.stTabs [data-baseweb="tab-list"] {
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+}
+
+.stTabs [data-baseweb="tab"] {
+    height: auto !important;
+    padding: 0.5rem 0 !important;
+    background: transparent !important;
+    border: none !important;
+    color: #4b5563 !important;
+    font-weight: 500 !important;
+}
+
+.stTabs [aria-selected="true"] {
+    color: #f97316 !important;
+    border-bottom: 2px solid #f97316 !important;
+}
+
+/* Hide Streamlit Header/Footer */
+header {visibility: hidden;}
+footer {visibility: hidden;}
+#MainMenu {visibility: hidden;}
+</style>
+""", unsafe_allow_html=True)
+
+
+# ── Sidebar Settings ─────────────────────────────────────────────────────────
+with st.sidebar:
+    st.markdown("### ⚙️ Configurações")
+    top_k = st.number_input(
+        "Resultados por busca (Top K)", 
+        min_value=1, 
+        max_value=12, 
+        value=TOP_K_DEFAULT, 
+        step=1
     )
-    col1, col2 = st.columns([3, 1])
-    with col2:
-        top_k = st.number_input("Top K", min_value=1, max_value=10, value=TOP_K_DEFAULT, step=1)
-    with col1:
-        submitted = st.form_submit_button("🚀  Buscar receitas", use_container_width=True)
+    st.markdown("---")
+    st.caption("duFood v2.0 • Premium AI")
 
-# ── Results ──────────────────────────────────────────────────────────────────
+
+# ── Hero Section ─────────────────────────────────────────────────────────────
+st.markdown('<div class="hero-title">duFood</div>', unsafe_allow_html=True)
+st.markdown('<div class="hero-sub">Busca semântica de receitas com IA de última geração.</div>', unsafe_allow_html=True)
+
+
+# ── Search Form (The Floating Bar) ───────────────────────────────────────────
+with st.form("search-premium"):
+    col_input, col_submit = st.columns([4, 1], vertical_alignment="center")
+    
+    with col_input:
+        query = st.text_input(
+            "O que você quer cozinhar?",
+            placeholder="Tente: 'Frango com quiabo' ou 'Almoço rápido e saudável'...",
+            label_visibility="collapsed"
+        )
+    
+    with col_submit:
+        submitted = st.form_submit_button("Buscar ➔", use_container_width=True)
+
+
+# ── Results ───────────────────────────────────────────────────────────────────
+
+def _sim_class(pct: int) -> str:
+    return "high" if pct >= 70 else "mid" if pct >= 40 else "low"
+
+
+def _render_recipe_card_html(item: dict, rank: int) -> str:
+    title = item.get("title") or f"Receita #{rank}"
+    ingredients = item.get("ingredients") or ""
+    instructions = item.get("instructions") or ""
+    image_url = item.get("image_s3_url") or ""
+    similarity = float(item.get("similarity", 0.0))
+    pct = max(0, min(100, int(similarity * 100)))
+    sim_cls = _sim_class(pct)
+
+    rank_label = {1: "#1 Melhor resultado", 2: "#2 Segunda opção"}.get(rank, f"#{rank}")
+
+    http_img = _presign(image_url) if image_url else ""
+    escaped_img = html.escape(http_img)
+    escaped_title = html.escape(title)
+
+    ing_items = _parse_ingredients(ingredients)
+    step_items = _parse_steps(instructions)
+    ing_html = "".join(f'<div style="font-size:0.8rem; margin-bottom:2px; display:flex; align-items:center; gap:6px;"><span style="width:4px; height:4px; background:#f97316; border-radius:50%;"></span>{html.escape(i)}</div>' for i in ing_items[:6])
+    step_html = "".join(f'<div style="font-size:0.75rem; color:#6b7280; margin-bottom:4px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">• {html.escape(s)}</div>' for s in step_items[:4])
+    
+    hero_html = f"""<div class="recipe-hero">
+<img src="{escaped_img or 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=1000'}" alt="{escaped_title}">
+<div class="recipe-hero-overlay"></div>
+<div class="sim-pill {sim_cls}">{pct}% match</div>
+<div class="recipe-hero-meta">
+<div style="font-weight:800; font-size:1.6rem; color:white; margin-bottom:4px; text-shadow: 0 2px 10px rgba(0,0,0,0.5);">{escaped_title}</div>
+<div style="font-size:0.7rem; font-weight:600; color:#f97316; text-transform:uppercase; letter-spacing:0.1em;">{rank_label}</div>
+</div>
+</div>"""
+
+    return f"""<div class="recipe-card">
+{hero_html}
+<div style="padding: 1.5rem; display: flex; gap: 1.5rem;">
+<div style="flex: 1;">
+<div style="color: #f97316; font-size: 0.65rem; font-weight: 800; text-transform: uppercase; margin-bottom: 0.75rem; letter-spacing:0.1em;">Ingredientes</div>
+<div style="color: #9ca3af;">{ing_html}</div>
+</div>
+<div style="flex: 1.2;">
+<div style="color: #f97316; font-size: 0.65rem; font-weight: 800; text-transform: uppercase; margin-bottom: 0.75rem; letter-spacing:0.1em;">Preparo rápido</div>
+<div style="color: #4b5563;">{step_html}</div>
+<div style="margin-top: 10px; color: #f97316; font-size: 0.65rem; font-weight: 700; cursor: pointer;">LER COMPLETO ➔</div>
+</div>
+</div>
+</div>"""
+
+
+
+
 
 if submitted and query.strip():
-    retrieve_url = _retrieve_url_from_search_url(API_SEARCH_URL)
-    state: dict = {"results": [], "request_error": "", "llm_error": ""}
+    state: dict = {"results": [], "error": ""}
 
-    try:
-        with httpx.Client(timeout=60.0) as client:
-            response = client.post(retrieve_url, json={"query": query, "top_k": int(top_k)})
-        if response.status_code != 200:
-            state["request_error"] = response.text
-        else:
-            state["results"] = response.json().get("results", [])
-    except httpx.HTTPError as exc:
-        state["request_error"] = f"Falha ao conectar na API: {exc}"
+    with httpx.Client(timeout=60.0) as client:
+        resp = client.post(_retrieve_url(API_SEARCH_URL), json={"query": query, "top_k": int(top_k)})
 
-    # CONCEITO: Streaming da resposta da LLM via SSE (/search/stream).
-    def token_stream() -> Iterator[str]:
-        if state["request_error"] or not state["results"]:
-            return
-        stream_url = _stream_url_from_search_url(API_SEARCH_URL)
-        try:
-            with httpx.Client(timeout=120.0) as client:
-                with client.stream(
-                    "POST", stream_url, json={"query": query, "top_k": int(top_k)}
-                ) as resp:
-                    if resp.status_code != 200:
-                        state["llm_error"] = "Erro no streaming da LLM"
-                        return
-                    current_event = ""
-                    for line in resp.iter_lines():
-                        if line.startswith("event: "):
-                            current_event = line[7:].strip()
-                        elif line.startswith("data: "):
-                            data = line[6:]
-                            if current_event == "token":
-                                yield json.loads(data)
-                            elif current_event == "done":
-                                return
-        except httpx.HTTPError as exc:
-            state["llm_error"] = f"Erro no streaming: {exc}"
+    if resp.status_code != 200:
+        state["error"] = f"Erro na busca vetorial: {resp.text}"
+    else:
+        state["results"] = resp.json().get("results", [])
 
-    llm_tab, vector_tab = st.tabs(["🧠  Resposta da LLM", "🔍  Busca vetorial"])
-
-    with llm_tab:
-        st.markdown(
-            '<div class="section-title"><span class="icon">💬</span> Resposta gerada pela LLM</div>',
-            unsafe_allow_html=True,
-        )
-        full_answer = st.write_stream(token_stream)
-        if not full_answer and not state["request_error"]:
-            st.info("Sem resposta textual da LLM para esta consulta.")
+    if state["error"]:
+        st.error(state["error"])
+        st.stop()
 
     results = state["results"]
-    if state["request_error"]:
-        st.error(state["request_error"])
-    if state["llm_error"]:
-        st.error(state["llm_error"])
 
-    with vector_tab:
-        st.markdown(
-            '<div class="section-title"><span class="icon">📊</span> Receitas encontradas por similaridade</div>',
-            unsafe_allow_html=True,
-        )
-        if not results:
-            st.info("Nenhuma receita encontrada.")
+    if not results:
+        st.info("Nenhuma receita encontrada para essa busca.")
+        st.stop()
 
+    # ── LLM Tab + Vector Tab
+    tab_llm, tab_recipes = st.tabs(["Resposta da IA", "Receitas encontradas"])
+
+    def _token_stream() -> Iterator[str]:
+        with httpx.Client(timeout=120.0) as client:
+            with client.stream("POST", _stream_url(API_SEARCH_URL), json={"query": query, "top_k": int(top_k)}) as r:
+                if r.status_code != 200:
+                    return
+                current_event = ""
+                for line in r.iter_lines():
+                    if line.startswith("event: "):
+                        current_event = line[7:].strip()
+                    elif line.startswith("data: "):
+                        if current_event == "token":
+                            yield json.loads(line[6:])
+                        elif current_event == "done":
+                            return
+
+    with tab_llm:
+        st.markdown('<div class="llm-label">❖ Resposta gerada com Claude Haiku 4.5</div>', unsafe_allow_html=True)
+        st.markdown('<div class="llm-box">', unsafe_allow_html=True)
+        full_answer = st.write_stream(_token_stream)
+        st.markdown('</div>', unsafe_allow_html=True)
+        if not full_answer:
+            st.markdown('<div class="llm-box" style="color:#334155;">Sem resposta da IA para esta consulta.</div>', unsafe_allow_html=True)
+
+    with tab_recipes:
+        st.markdown(f'<div class="section-header">{len(results)} receita{"s" if len(results) != 1 else ""} encontrada{"s" if len(results) != 1 else ""}</div>', unsafe_allow_html=True)
+        
+        slides_html = ""
         for idx, item in enumerate(results, start=1):
-            title = item.get("title") or "Receita sem titulo"
-            ingredients = item.get("ingredients") or "Ingredientes indisponiveis."
-            instructions = item.get("instructions") or "Modo de preparo indisponivel."
-            similarity = float(item.get("similarity", 0.0))
+            card_html = _render_recipe_card_html(item, idx).replace("\n", "")
+            slides_html += f'<div class="carousel-slide">{card_html}</div>'
+        
+        carousel_html = f'<div class="carousel-wrapper"><div class="carousel-content">{slides_html}</div></div>'
+        st.markdown(carousel_html, unsafe_allow_html=True)
+        st.info("💡 Arraste horizontalmente para ver todas as receitas.")
 
-            container_label = f"{'🥇' if idx == 1 else '🥈' if idx == 2 else '🥉' if idx == 3 else '📄'}  {idx}. {title}"
-            scope = st.expander(container_label, expanded=(idx == 1))
 
-            with scope:
-                st.markdown(_similarity_bar(similarity), unsafe_allow_html=True)
-
-                image_url = item.get("image_s3_url", "")
-                http_image_url = _to_http_image_url(image_url) if image_url else ""
-                left, right = st.columns([1, 1.4], vertical_alignment="top")
-
-                with left:
-                    if http_image_url:
-                        st.markdown(
-                            f"<div class='image-card'><img src='{html.escape(http_image_url)}' alt='{html.escape(title)}'></div>",
-                            unsafe_allow_html=True,
-                        )
-                    else:
-                        st.info("📷 Imagem indisponível")
-
-                with right:
-                    st.markdown("<div class='recipe-block'>", unsafe_allow_html=True)
-                    st.markdown("<h4>🥘 Ingredientes</h4>", unsafe_allow_html=True)
-                    _render_ingredients(ingredients)
-                    st.markdown("<h4>📝 Modo de preparo</h4>", unsafe_allow_html=True)
-                    _render_instructions(instructions)
-                    st.markdown("</div>", unsafe_allow_html=True)
-
-# ── Footer ───────────────────────────────────────────────────────────────────
-
-st.markdown(
-    """
-    <div class="footer">
-        <div class="footer-text">
-            duFood — Projeto de estudo em RAG, busca vetorial e LLMs na AWS
-        </div>
-        <div class="footer-tech">
-            FastAPI · Streamlit · Amazon Bedrock · S3 Vectors · Python
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+# ── Fim do App ──

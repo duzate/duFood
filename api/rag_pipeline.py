@@ -9,8 +9,8 @@ CONCEITO (RAG):
     alucinações e permitindo respostas fundamentadas.
 
 Fluxo deste módulo:
-    query → embedding (Bedrock) → busca vetorial (S3 Vectors) → top-k receitas
-    → prompt com contexto → LLM (Bedrock) → resposta em português
+    query → embedding Cohere Embed v4 (Bedrock) → busca vetorial (S3 Vectors) → top-k receitas
+    → prompt com contexto → Claude Haiku 4.5 (Bedrock) → resposta em português
 """
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from typing import Dict, Iterator, List
 import boto3
 
 from api.config import Settings
-
 
 def _distance_to_similarity(distance: float) -> float:
     """Converte distância vetorial em score de similaridade [0.0, 1.0].
@@ -34,54 +33,13 @@ def _distance_to_similarity(distance: float) -> float:
 
 
 def _extract_query_embedding(response: dict) -> List[float]:
-    """Extrai o vetor de embedding da resposta do modelo Bedrock.
+    """Extrai o vetor de embedding da resposta do Cohere Embed v4.
 
-    CONCEITO (Formatos de Embedding):
-        Cada modelo retorna embeddings em formato diferente:
-        - Amazon Titan: {"embedding": [0.1, 0.2, ...]}
-        - Cohere: {"embeddings": {"float": [[0.1, 0.2, ...]]}}
-        Esta função abstrai essas diferenças.
+    Formato Cohere: {"embeddings": {"float": [[0.1, 0.2, ...]]}}
     """
-    if isinstance(response.get("embedding"), list):
-        return response["embedding"]
-    emb = response.get("embeddings", {})
-    if isinstance(emb, dict) and "float" in emb:
-        return emb["float"][0]
-    if isinstance(emb, list):
-        return emb[0]
-    raise ValueError("Formato inesperado de embedding da query")
+    return response["embeddings"]["float"][0]
 
 
-def _read_jsonl_objects(s3_client, bucket: str, key: str) -> List[dict]:
-    obj = s3_client.get_object(Bucket=bucket, Key=key)
-    body = obj["Body"].read().decode("utf-8")
-    rows = []
-    for line in body.splitlines():
-        line = line.strip()
-        if line:
-            rows.append(json.loads(line))
-    return rows
-
-
-def _collect_part_keys(s3_client, bucket: str, prefix: str) -> List[str]:
-    paginator = s3_client.get_paginator("list_objects_v2")
-    out: List[str] = []
-    for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
-        for item in page.get("Contents", []):
-            key = item["Key"]
-            if key.endswith(".jsonl"):
-                out.append(key)
-    return sorted(out)
-
-
-def _load_metadata_map(s3_client, bucket: str) -> Dict[str, dict]:
-    metadata_keys = _collect_part_keys(s3_client, bucket, "metadata/")
-    out: Dict[str, dict] = {}
-    for m_key in metadata_keys:
-        metadata_rows = _read_jsonl_objects(s3_client, bucket, m_key)
-        for row in metadata_rows:
-            out[str(row.get("row_id", ""))] = row
-    return out
 
 
 def search(query: str, top_k: int, settings: Settings) -> List[dict]:
@@ -101,15 +59,12 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
     s3 = boto3.client("s3", region_name=settings.aws_region)
     s3vectors = boto3.client("s3vectors", region_name=settings.aws_region)
     bedrock = boto3.client("bedrock-runtime", region_name=settings.aws_region)
-    if settings.bedrock_model_id.startswith("amazon.titan-embed-text"):
-        payload = {"inputText": query, "dimensions": settings.output_dimension}
-    else:
-        payload = {
-            "input_type": "search_query",
-            "texts": [query],
-            "output_dimension": settings.output_dimension,
-            "embedding_types": ["float"],
-        }
+    payload = {
+        "input_type": "search_query",
+        "texts": [query],
+        "output_dimension": settings.output_dimension,
+        "embedding_types": ["float"],
+    }
     response = bedrock.invoke_model(
         modelId=settings.bedrock_model_id,
         accept="application/json",
@@ -118,21 +73,18 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
     )
     qvec = _extract_query_embedding(json.loads(response["body"].read()))
     requested_top_k = max(1, top_k)
-    # CONCEITO: Buscar 4x mais candidatos para compensar vetores sem metadado correspondente.
-    candidate_top_k = min(requested_top_k * 4, 100)
     query_result = s3vectors.query_vectors(
         vectorBucketName=settings.vector_bucket_name,
         indexName=settings.vector_index_name,
-        topK=candidate_top_k,
+        topK=requested_top_k,
         queryVector={"float32": qvec},
         returnDistance=True,
-        returnMetadata=False,
+        returnMetadata=True,
     )
-    metadata_map = _load_metadata_map(s3, settings.s3_bucket)
     output = []
     for item in query_result.get("vectors", []):
+        md = item.get("metadata", {})
         key = item.get("key", "")
-        md = metadata_map.get(str(key))
         if not md:
             continue
         distance = float(item.get("distance", 1.0))
@@ -163,18 +115,12 @@ def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
     prompt = _build_prompt(query, results)
 
     bedrock = boto3.client("bedrock-runtime", region_name=settings.aws_region)
-    if settings.llm_model_id.startswith("amazon.nova"):
-        body = {
-            "messages": [{"role": "user", "content": [{"text": prompt}]}],
-            "inferenceConfig": {"max_new_tokens": settings.llm_max_tokens, "temperature": 0.2},
-        }
-    else:
-        body = {
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": settings.llm_max_tokens,
-            "temperature": 0.2,
-            "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
-        }
+    body = {
+        "anthropic_version": "bedrock-2023-05-31",
+        "max_tokens": settings.llm_max_tokens,
+        "temperature": 0.2,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+    }
     response = bedrock.invoke_model(
         modelId=settings.llm_model_id,
         accept="application/json",
@@ -182,12 +128,6 @@ def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
         body=json.dumps(body).encode("utf-8"),
     )
     payload = json.loads(response["body"].read())
-    if settings.llm_model_id.startswith("amazon.nova"):
-        content = payload.get("output", {}).get("message", {}).get("content", [])
-        if not content:
-            return ""
-        return str(content[0].get("text", "")).strip()
-
     content = payload.get("content", [])
     if not content:
         return ""
@@ -240,19 +180,12 @@ def generate_answer_stream(query: str, results: List[dict], settings: Settings) 
 
     prompt = _build_prompt(query, results)
     bedrock = boto3.client("bedrock-runtime", region_name=settings.aws_region)
-    if settings.llm_model_id.startswith("amazon.nova"):
-        body = {
-            "messages": [{"role": "user", "content": [{"text": prompt}]}],
-            "inferenceConfig": {"max_new_tokens": settings.llm_max_tokens, "temperature": 0.2},
-        }
-    else:
-        body = {
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": settings.llm_max_tokens,
-            "temperature": 0.2,
-            "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
-        }
-
+    body = {
+        "anthropic_version": "bedrock-2023-05-31",
+        "max_tokens": settings.llm_max_tokens,
+        "temperature": 0.2,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+    }
     response = bedrock.invoke_model_with_response_stream(
         modelId=settings.llm_model_id,
         accept="application/json",
@@ -263,13 +196,7 @@ def generate_answer_stream(query: str, results: List[dict], settings: Settings) 
         chunk = event.get("chunk")
         if not chunk:
             continue
-        payload = json.loads(chunk.get("bytes", b"{}"))
-        if settings.llm_model_id.startswith("amazon.nova"):
-            delta = payload.get("contentBlockDelta", {}).get("delta", {}).get("text", "")
-            if delta:
-                yield delta
-            continue
-        delta = payload.get("delta", {}).get("text", "")
+        delta = json.loads(chunk.get("bytes", b"{}")).get("delta", {}).get("text", "")
         if delta:
             yield delta
 
