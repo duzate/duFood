@@ -9,6 +9,7 @@ __pycache__/
 *.pyc
 .worktrees/
 .vscode/
+package/
 *.zip
 *.7z
 *.tar

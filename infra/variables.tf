@@ -96,3 +96,9 @@ variable "top_k_default" {
   type        = number
   default     = 3
 }
+
+variable "cors_allowed_origins" {
+  description = "Lista de origens permitidas no CORS da API Gateway. Use ['*'] apenas em dev."
+  type        = list(string)
+  default     = ["*"]
+}

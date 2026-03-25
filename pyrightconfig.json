@@ -1,0 +1,20 @@
+{
+  "pythonVersion": "3.12",
+  "pythonPlatform": "Linux",
+  "venvPath": "/home/eduardo/miniconda3/envs",
+  "venv": "duFood",
+  "include": [
+    "api",
+    "frontend",
+    "scripts",
+    "tests"
+  ],
+  "exclude": [
+    "package",
+    ".terraform",
+    "__pycache__"
+  ],
+  "typeCheckingMode": "basic",
+  "reportMissingImports": true,
+  "reportMissingModuleSource": false
+}

@@ -13,11 +13,25 @@ Uso:
     - Local: uvicorn api.main:app --port 8000
     - Lambda: handler = Mangum(app)
 """
+import logging
+
 from mangum import Mangum
 
 from api.main import app
 
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
 # CONCEITO: O Mangum wrapa a aplicação FastAPI inteira.
 # O API Gateway envia eventos HTTP para o Lambda, e o Mangum
 # converte esses eventos em requisições ASGI que o FastAPI processa.
-handler = Mangum(app, lifespan="off")
+asgi_handler = Mangum(app, lifespan="off")
+
+def handler(event, context):
+    try:
+        return asgi_handler(event, context)
+    except Exception as e:
+        # Se o Mangum não conseguir inferir o evento (ex: teste local via console da AWS),
+        # logamos o evento para facilitar o debug.
+        logger.error(f"Erro ao processar evento com Mangum. Evento recebido: {event}")
+        raise e

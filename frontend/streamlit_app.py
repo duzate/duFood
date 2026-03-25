@@ -50,10 +50,27 @@ def _s3_client():
     return boto3.client("s3", region_name=os.getenv("AWS_REGION"))
 
 
-def _presign(image_url: str) -> str:
-    if not image_url or not image_url.startswith("s3://"):
-        return image_url or ""
-    parts = image_url[5:].split("/", 1)
+
+@st.cache_data(ttl=3000, show_spinner=False)
+def _presign(image_s3_url: str) -> str:
+    """Gera presigned URL para UMA imagem individual retornada pela API.
+
+    CONCEITO (Presigned URL):
+        A imagem fica num bucket S3 privado. Uma presigned URL é uma URL
+        temporária (1h de validade) que permite ao browser baixar diretamente
+        do S3 sem expor o bucket publicamente.
+
+        Esta função opera SOMENTE sobre o 'image_s3_url' retornado por receita
+        pela API — NÃO varre nem lista o bucket inteiro.
+
+    CONCEITO (st.cache_data):
+        O resultado é cacheado por sessão Streamlit com TTL menor que a validade
+        da URL (3000s < 3600s), evitando que o Streamlit re-assine a mesma URL
+        a cada re-render da página.
+    """
+    if not image_s3_url or not image_s3_url.startswith("s3://"):
+        return image_s3_url or ""
+    parts = image_s3_url[5:].split("/", 1)
     if len(parts) < 2:
         return ""
     bucket, key = parts
@@ -66,8 +83,6 @@ def _presign(image_url: str) -> str:
     except (ClientError, BotoCoreError):
         return ""
 
-
-_to_http_image_url = _presign
 
 
 # ── Text parsers ──────────────────────────────────────────────────────────────
@@ -84,9 +99,7 @@ def _parse_ingredients(raw: str) -> list[str]:
     return result[:18]
 
 
-_retrieve_url_from_search_url = _retrieve_url
 _stream_url_from_search_url = _stream_url
-_split_ingredients = _parse_ingredients
 
 
 def _parse_steps(raw: str) -> list[str]:
@@ -384,6 +397,7 @@ def _render_recipe_card_html(item: dict, rank: int) -> str:
 
     rank_label = {1: "#1 Melhor resultado", 2: "#2 Segunda opção"}.get(rank, f"#{rank}")
 
+    # Gera presigned URL apenas para o s3:// desta receita específica.
     http_img = _presign(image_url) if image_url else ""
     escaped_img = html.escape(http_img)
     escaped_title = html.escape(title)

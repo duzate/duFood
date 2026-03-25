@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from functools import lru_cache
+from functools import lru_cache, partial
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -98,14 +98,24 @@ async def post_search_stream(payload: SearchRequest):
         - 'results': receitas encontradas (JSON)
         - 'token': cada token da resposta da LLM (string)
         - 'done': sinal de fim do streaming
+
+    CONCEITO (run_in_executor):
+        Como boto3 é síncrono, chamá-lo diretamente num endpoint async
+        bloqueia o event loop e impede atender outras requisições simultâneas.
+        run_in_executor delega a função bloqueante para uma thread do pool,
+        liberando o event loop enquanto aguarda a resposta da AWS.
     """
     try:
         settings = get_settings()
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     top_k = payload.top_k or settings.top_k_default
+
+    loop = asyncio.get_running_loop()
     try:
-        results = search(payload.query, top_k, settings)
+        results = await loop.run_in_executor(
+            None, partial(search, payload.query, top_k, settings)
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -114,7 +124,13 @@ async def post_search_stream(payload: SearchRequest):
     async def event_stream():
         yield f"event: results\ndata: {json.dumps(results, ensure_ascii=False)}\n\n"
         await asyncio.sleep(0)
-        for chunk in generate_answer_stream(payload.query, results, settings):
+        # generate_answer_stream é síncrono (boto3); coletar tokens em executor
+        # para não bloquear o event loop durante o streaming de tokens.
+        def _collect_tokens(q: str, r: list, s: object) -> list:
+            return list(generate_answer_stream(q, r, s))  # type: ignore[arg-type]
+
+        tokens = await loop.run_in_executor(None, partial(_collect_tokens, payload.query, results, settings))
+        for chunk in tokens:
             yield f"event: token\ndata: {json.dumps(chunk, ensure_ascii=False)}\n\n"
             await asyncio.sleep(0)
         yield "event: done\ndata: [DONE]\n\n"
@@ -124,4 +140,3 @@ async def post_search_stream(payload: SearchRequest):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-

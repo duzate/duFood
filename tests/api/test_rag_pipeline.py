@@ -20,7 +20,7 @@ import pytest
 
 from api.embeddings import parse_query_embedding_vector
 from api.rag_pipeline import (
-    _build_prompt,
+    _build_user_message,
     _distance_to_similarity,
     generate_answer,
     search,
@@ -77,45 +77,39 @@ class TestParseQueryEmbeddingVector:
             parse_query_embedding_vector({"unexpected_key": "value"})
 
 
-# ── Testes de _build_prompt ──────────────────────────────────────────────────
+# ── Testes de _build_user_message ────────────────────────────────────────────
 
-class TestBuildPrompt:
-    """Testes para construção do prompt RAG.
+class TestBuildUserMessage:
+    """Testes para construção da mensagem do usuário no pipeline RAG.
 
     CONCEITO (Prompt Engineering):
         O prompt é a instrução enviada à LLM. No RAG, o prompt inclui:
-        1. System instruction (papel do assistente)
-        2. Pergunta do usuário
-        3. Contexto recuperado (receitas encontradas)
-        Isso permite que a LLM responda com base em dados reais.
+        1. Pergunta do usuário
+        2. Contexto recuperado (receitas encontradas)
+        O system prompt é enviado separadamente na chave 'system' da API Claude 3+.
     """
 
-    def test_includes_system_instruction(self):
-        """O prompt deve instruir a LLM sobre seu papel."""
-        prompt = _build_prompt("frango", [])
-        assert "assistente culinario" in prompt
-
     def test_includes_user_query(self):
-        """O prompt deve conter a pergunta original do usuário."""
-        prompt = _build_prompt("arroz com frango", [])
-        assert "arroz com frango" in prompt
+        """A mensagem deve conter a pergunta original do usuário."""
+        msg = _build_user_message("arroz com frango", [])
+        assert "arroz com frango" in msg
 
     def test_includes_recipe_context(self):
-        """O prompt deve injetar o contexto das receitas recuperadas."""
+        """A mensagem deve injetar o contexto das receitas recuperadas."""
         results = [
             {"title": "Frango Grelhado", "ingredients": "frango, sal", "instructions": "Grelhar"},
             {"title": "Arroz Branco", "ingredients": "arroz, agua", "instructions": "Cozinhar"},
         ]
-        prompt = _build_prompt("frango", results)
-        assert "Frango Grelhado" in prompt
-        assert "Arroz Branco" in prompt
-        assert "frango, sal" in prompt
+        msg = _build_user_message("frango", results)
+        assert "Frango Grelhado" in msg
+        assert "Arroz Branco" in msg
+        assert "frango, sal" in msg
 
     def test_numbers_recipes_sequentially(self):
         """Receitas são numeradas (1., 2., ...) para referência da LLM."""
         results = [{"title": "A", "ingredients": "", "instructions": ""}]
-        prompt = _build_prompt("q", results)
-        assert "1. A" in prompt
+        msg = _build_user_message("q", results)
+        assert "1. A" in msg
 
 
 # ── Testes de search com mock do boto3 ───────────────────────────────────────
@@ -157,14 +151,15 @@ class TestSearchWithMockedBoto3:
                     ]
                 }
 
-        def fake_boto3_client(service, **kwargs):
-            if service == "s3vectors":
-                return FakeS3VectorsClient()
-            if service == "bedrock-runtime":
-                return FakeBedrockClient()
-            raise ValueError(f"Servico inesperado: {service}")
+        def fake_bedrock(region):
+            return FakeBedrockClient()
 
-        monkeypatch.setattr("api.rag_pipeline.boto3.client", fake_boto3_client)
+        def fake_s3vectors(region):
+            return FakeS3VectorsClient()
+
+        import api.rag_pipeline as rag_mod
+        monkeypatch.setattr(rag_mod, "_bedrock_client", fake_bedrock)
+        monkeypatch.setattr(rag_mod, "_s3vectors_client", fake_s3vectors)
 
         results = search("bolo de chocolate", 3, fake_settings)
 
@@ -190,14 +185,15 @@ class TestSearchWithMockedBoto3:
                     {"key": "999", "distance": 0.1},  # sem metadado
                 ]}
 
-        def fake_boto3_client(service, **kwargs):
-            if service == "s3vectors":
-                return FakeS3VectorsClient()
-            if service == "bedrock-runtime":
-                return FakeBedrockClient()
-            raise ValueError(f"Servico inesperado: {service}")
+        def fake_bedrock(region):
+            return FakeBedrockClient()
 
-        monkeypatch.setattr("api.rag_pipeline.boto3.client", fake_boto3_client)
+        def fake_s3vectors(region):
+            return FakeS3VectorsClient()
+
+        import api.rag_pipeline as rag_mod
+        monkeypatch.setattr(rag_mod, "_bedrock_client", fake_bedrock)
+        monkeypatch.setattr(rag_mod, "_s3vectors_client", fake_s3vectors)
 
         results = search("algo", 3, fake_settings)
         assert results == []
@@ -216,7 +212,7 @@ class TestGenerateAnswer:
     def test_returns_fallback_when_no_results(self, fake_settings):
         """Sem resultados, retorna mensagem padrão sem chamar a LLM."""
         answer = generate_answer("frango", [], fake_settings)
-        assert "Nao encontrei" in answer
+        assert "Não encontrei" in answer
 
     def test_calls_llm_with_anthropic_format(self, monkeypatch, fake_settings):
         """Claude Haiku no Bedrock usa anthropic_version + messages (Content blocks)."""
@@ -230,9 +226,11 @@ class TestGenerateAnswer:
                 body = json.loads(kwargs["body"])
                 assert body.get("anthropic_version") == "bedrock-2023-05-31"
                 assert "messages" in body
+                assert "system" in body  # system prompt via chave dedicada (Claude 3+)
                 return {"body": FakeBody()}
 
-        monkeypatch.setattr("api.rag_pipeline.boto3.client", lambda *a, **kw: FakeBedrockClient())
+        import api.rag_pipeline as rag_mod
+        monkeypatch.setattr(rag_mod, "_bedrock_client", lambda region: FakeBedrockClient())
 
         results = [{"title": "Frango", "ingredients": "frango", "instructions": "Grelhar"}]
         answer = generate_answer("receita frango", results, fake_settings)

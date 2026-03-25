@@ -11,10 +11,16 @@ CONCEITO (RAG):
 Fluxo deste módulo:
     query → embedding Cohere Embed v4 (Bedrock) → busca vetorial (S3 Vectors) → top-k receitas
     → prompt com contexto → Claude Haiku 4.5 no Bedrock → resposta em português
+
+CONCEITO (Client Caching):
+    Os clientes boto3 são criados UMA VEZ por processo/container e reutilizados
+    em todas as chamadas. Isso evita a sobrecarga de ~50-200ms de
+    inicialização (resolução de credenciais, handshake TLS) a cada request.
 """
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from typing import Iterator, List
 
 import boto3
@@ -22,6 +28,24 @@ import boto3
 from api.config import Settings
 from api.embeddings import parse_query_embedding_vector
 
+# ── Clientes boto3 cacheados por processo ─────────────────────────────────────
+# CONCEITO: Em Lambda, o container é reutilizado entre invocações (warm start).
+# Criar o cliente fora do handler/função garante que ele seja construído apenas
+# uma vez na inicialização (cold start) e reaproveitado nas chamadas seguintes.
+
+@lru_cache(maxsize=1)
+def _bedrock_client(region: str):
+    """Retorna cliente Bedrock cacheado por região."""
+    return boto3.client("bedrock-runtime", region_name=region)
+
+
+@lru_cache(maxsize=1)
+def _s3vectors_client(region: str):
+    """Retorna cliente S3 Vectors cacheado por região."""
+    return boto3.client("s3vectors", region_name=region)
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _distance_to_similarity(distance: float) -> float:
     """Converte distância vetorial em score de similaridade [0.0, 1.0].
@@ -33,6 +57,8 @@ def _distance_to_similarity(distance: float) -> float:
     """
     return max(0.0, min(1.0, 1.0 - distance))
 
+
+# ── Retrieval ─────────────────────────────────────────────────────────────────
 
 def search(query: str, top_k: int, settings: Settings) -> List[dict]:
     """Etapa R (Retrieval) do RAG — busca receitas por similaridade semântica.
@@ -48,8 +74,9 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
         top_k: número de receitas a retornar
         settings: configurações do ambiente (região AWS, IDs de modelos, etc)
     """
-    s3vectors = boto3.client("s3vectors", region_name=settings.aws_region)
-    bedrock = boto3.client("bedrock-runtime", region_name=settings.aws_region)
+    bedrock = _bedrock_client(settings.aws_region)
+    s3vectors = _s3vectors_client(settings.aws_region)
+
     payload = {
         "input_type": "search_query",
         "texts": [query],
@@ -94,23 +121,41 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
     return output
 
 
+# ── Generation ────────────────────────────────────────────────────────────────
+
+_SYSTEM_PROMPT = (
+    "Você é um assistente culinário especializado em receitas brasileiras. "
+    "Responda em português, de forma objetiva e clara, usando APENAS as informações "
+    "do contexto fornecido. Não invente ingredientes ou passos que não estejam no contexto."
+)
+
+
 def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
     """Gera resposta da LLM usando o contexto das receitas recuperadas.
 
     CONCEITO: Esta é a etapa G (Generation) do RAG — o contexto recuperado
     é injetado no prompt para que a LLM responda de forma fundamentada.
+
+    CONCEITO (System Prompt Claude v3+):
+        O Claude 3+ define instrução global via chave 'system' separada das
+        mensagens, garantindo que o assistente mantenha seu papel durante toda
+        a conversa, sem confundir diretrizes com perguntas do usuário.
     """
     if not results:
-        return "Nao encontrei receitas relevantes para essa busca."
+        return "Não encontrei receitas relevantes para essa busca."
 
-    prompt = _build_prompt(query, results)
-
-    bedrock = boto3.client("bedrock-runtime", region_name=settings.aws_region)
+    bedrock = _bedrock_client(settings.aws_region)
     body = {
         "anthropic_version": "bedrock-2023-05-31",
         "max_tokens": settings.llm_max_tokens,
         "temperature": 0.2,
-        "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+        "system": _SYSTEM_PROMPT,
+        "messages": [
+            {
+                "role": "user",
+                "content": [{"type": "text", "text": _build_user_message(query, results)}],
+            }
+        ],
     }
     response = bedrock.invoke_model(
         modelId=settings.llm_model_id,
@@ -125,15 +170,14 @@ def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
     return str(content[0].get("text", "")).strip()
 
 
-def _build_prompt(query: str, results: List[dict]) -> str:
-    """Constrói o prompt RAG com contexto das receitas recuperadas.
+def _build_user_message(query: str, results: List[dict]) -> str:
+    """Constrói a mensagem do usuário com contexto das receitas recuperadas.
 
     CONCEITO (Prompt Engineering para RAG):
         O prompt segue o padrão:
-        1. System instruction — define o papel do assistente
-        2. Query do usuário — a pergunta original
-        3. Contexto — receitas recuperadas na etapa de Retrieval
-        4. Instrução de resposta — direciona o formato da saída
+        1. Query do usuário — a pergunta original
+        2. Contexto — receitas recuperadas na etapa de Retrieval
+        3. Instrução de resposta — direciona o formato da saída
 
         A instrução 'usando apenas o contexto' é crucial para evitar
         que a LLM alucine com informações não relacionadas.
@@ -141,14 +185,13 @@ def _build_prompt(query: str, results: List[dict]) -> str:
     context_lines = []
     for idx, item in enumerate(results, start=1):
         context_lines.append(
-            f"{idx}. {item.get('title','')}\n"
-            f"Ingredientes: {item.get('ingredients','')}\n"
-            f"Instrucoes: {item.get('instructions','')}\n"
+            f"{idx}. {item.get('title', '')}\n"
+            f"Ingredientes: {item.get('ingredients', '')}\n"
+            f"Instruções: {item.get('instructions', '')}\n"
         )
     context = "\n".join(context_lines)
     return (
-        "Voce e um assistente culinario. Responda em portugues, de forma objetiva, usando apenas o contexto.\n"
-        f"Pergunta do usuario: {query}\n\n"
+        f"Pergunta do usuário: {query}\n\n"
         f"Contexto de receitas:\n{context}\n"
         "Resposta:"
     )
@@ -166,16 +209,21 @@ def generate_answer_stream(query: str, results: List[dict], settings: Settings) 
         um iterável de eventos com chunks de texto.
     """
     if not results:
-        yield "Nao encontrei receitas relevantes para essa busca."
+        yield "Não encontrei receitas relevantes para essa busca."
         return
 
-    prompt = _build_prompt(query, results)
-    bedrock = boto3.client("bedrock-runtime", region_name=settings.aws_region)
+    bedrock = _bedrock_client(settings.aws_region)
     body = {
         "anthropic_version": "bedrock-2023-05-31",
         "max_tokens": settings.llm_max_tokens,
         "temperature": 0.2,
-        "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+        "system": _SYSTEM_PROMPT,
+        "messages": [
+            {
+                "role": "user",
+                "content": [{"type": "text", "text": _build_user_message(query, results)}],
+            }
+        ],
     }
     response = bedrock.invoke_model_with_response_stream(
         modelId=settings.llm_model_id,
@@ -191,4 +239,3 @@ def generate_answer_stream(query: str, results: List[dict], settings: Settings) 
         delta = raw.get("delta", {}).get("text", "")
         if delta:
             yield delta
-

@@ -99,9 +99,11 @@ resource "aws_apigatewayv2_api" "api" {
   protocol_type = "HTTP"
 
   cors_configuration {
-    allow_origins = ["*"]
-    allow_methods = ["GET", "POST", "OPTIONS"]
-    allow_headers = ["Content-Type", "Authorization"]
+    # SEGURANÇA: Em produção, substitua pelo domínio do frontend Streamlit.
+    # Ex: terraform apply -var='cors_allowed_origins=["https://meu-app.streamlit.app"]'
+    allow_origins = var.cors_allowed_origins
+    allow_methods = ["POST", "OPTIONS"]
+    allow_headers = ["Content-Type"]
     max_age       = 3600
   }
 
