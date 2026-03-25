@@ -18,10 +18,10 @@ import json
 
 import pytest
 
+from api.embeddings import parse_query_embedding_vector
 from api.rag_pipeline import (
     _build_prompt,
     _distance_to_similarity,
-    _extract_query_embedding,
     generate_answer,
     search,
 )
@@ -57,39 +57,24 @@ class TestDistanceToSimilarity:
         assert _distance_to_similarity(1.5) == 0.0
 
 
-# ── Testes de _extract_query_embedding ───────────────────────────────────────
+# ── Testes de parse_query_embedding_vector (Cohere Bedrock) ─────────────────
 
-class TestExtractQueryEmbedding:
-    """Testes para parsing de embeddings retornados por diferentes modelos.
-
-    CONCEITO: Cada modelo de embedding retorna o vetor em formato diferente.
-    - Titan: {"embedding": [0.1, 0.2, ...]}
-    - Cohere: {"embeddings": {"float": [[0.1, 0.2, ...]]}}
-    Esta função abstrai essas diferenças.
-    """
-
-    def test_titan_format_direct_embedding(self):
-        """Amazon Titan retorna embedding direto no campo 'embedding'."""
-        response = {"embedding": [0.1, 0.2, 0.3]}
-        result = _extract_query_embedding(response)
-        assert result == [0.1, 0.2, 0.3]
+class TestParseQueryEmbeddingVector:
+    """Cohere v3 (embeddings.float) e Cohere v4 (lista de vetores)."""
 
     def test_cohere_format_nested_float(self):
-        """Cohere retorna embeddings aninhados em 'embeddings.float'."""
         response = {"embeddings": {"float": [[0.4, 0.5, 0.6]]}}
-        result = _extract_query_embedding(response)
+        result = parse_query_embedding_vector(response)
         assert result == [0.4, 0.5, 0.6]
 
-    def test_list_format_embeddings(self):
-        """Formato alternativo com lista direta em 'embeddings'."""
+    def test_cohere_v4_list_format_embeddings(self):
         response = {"embeddings": [[0.7, 0.8, 0.9]]}
-        result = _extract_query_embedding(response)
+        result = parse_query_embedding_vector(response)
         assert result == [0.7, 0.8, 0.9]
 
     def test_invalid_format_raises_value_error(self):
-        """Formato desconhecido deve levantar ValueError."""
         with pytest.raises(ValueError, match="Formato inesperado"):
-            _extract_query_embedding({"unexpected_key": "value"})
+            parse_query_embedding_vector({"unexpected_key": "value"})
 
 
 # ── Testes de _build_prompt ──────────────────────────────────────────────────
@@ -149,7 +134,7 @@ class TestSearchWithMockedBoto3:
 
         class FakeBody:
             def read(self):
-                return json.dumps({"embedding": [0.1] * 1024}).encode()
+                return json.dumps({"embeddings": [[0.1] * 1024]}).encode()
 
         class FakeBedrockClient:
             def invoke_model(self, **kwargs):
@@ -157,26 +142,22 @@ class TestSearchWithMockedBoto3:
 
         class FakeS3VectorsClient:
             def query_vectors(self, **kwargs):
-                return {"vectors": [{"key": "0", "distance": 0.2}]}
-
-        class FakeMetadataBody:
-            def read(self):
-                return b'{"row_id":"0","title":"Bolo","ingredients":"farinha","instructions":"Misturar","image_s3_url":"s3://b/img.jpg"}\n'
-
-        class FakeS3Paginator:
-            def paginate(self, **kwargs):
-                return [{"Contents": [{"Key": "metadata/part-00000.jsonl"}]}]
-
-        class FakeS3Client:
-            def get_paginator(self, name):
-                return FakeS3Paginator()
-
-            def get_object(self, **kwargs):
-                return {"Body": FakeMetadataBody()}
+                return {
+                    "vectors": [
+                        {
+                            "key": "0",
+                            "distance": 0.2,
+                            "metadata": {
+                                "title": "Bolo",
+                                "ingredients": "farinha",
+                                "instructions": "Misturar",
+                                "image_s3_url": "s3://b/img.jpg",
+                            },
+                        }
+                    ]
+                }
 
         def fake_boto3_client(service, **kwargs):
-            if service == "s3":
-                return FakeS3Client()
             if service == "s3vectors":
                 return FakeS3VectorsClient()
             if service == "bedrock-runtime":
@@ -197,7 +178,7 @@ class TestSearchWithMockedBoto3:
 
         class FakeBody:
             def read(self):
-                return json.dumps({"embedding": [0.1] * 1024}).encode()
+                return json.dumps({"embeddings": [[0.1] * 1024]}).encode()
 
         class FakeBedrockClient:
             def invoke_model(self, **kwargs):
@@ -209,17 +190,7 @@ class TestSearchWithMockedBoto3:
                     {"key": "999", "distance": 0.1},  # sem metadado
                 ]}
 
-        class FakeS3Paginator:
-            def paginate(self, **kwargs):
-                return [{"Contents": []}]
-
-        class FakeS3Client:
-            def get_paginator(self, name):
-                return FakeS3Paginator()
-
         def fake_boto3_client(service, **kwargs):
-            if service == "s3":
-                return FakeS3Client()
             if service == "s3vectors":
                 return FakeS3VectorsClient()
             if service == "bedrock-runtime":
@@ -247,21 +218,18 @@ class TestGenerateAnswer:
         answer = generate_answer("frango", [], fake_settings)
         assert "Nao encontrei" in answer
 
-    def test_calls_llm_with_nova_format(self, monkeypatch, fake_settings):
-        """Para modelos Nova, o body usa o formato messages/inferenceConfig."""
+    def test_calls_llm_with_anthropic_format(self, monkeypatch, fake_settings):
+        """Claude Haiku no Bedrock usa anthropic_version + messages (Content blocks)."""
 
         class FakeBody:
             def read(self):
-                return json.dumps({
-                    "output": {"message": {"content": [{"text": "Use frango grelhado."}]}}
-                }).encode()
+                return json.dumps({"content": [{"text": "Use frango grelhado."}]}).encode()
 
         class FakeBedrockClient:
             def invoke_model(self, **kwargs):
                 body = json.loads(kwargs["body"])
-                # Verifica formato Nova
+                assert body.get("anthropic_version") == "bedrock-2023-05-31"
                 assert "messages" in body
-                assert "inferenceConfig" in body
                 return {"body": FakeBody()}
 
         monkeypatch.setattr("api.rag_pipeline.boto3.client", lambda *a, **kw: FakeBedrockClient())

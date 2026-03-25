@@ -10,7 +10,7 @@ CONCEITO (RAG):
 
 Fluxo deste módulo:
     query → embedding Cohere Embed v4 (Bedrock) → busca vetorial (S3 Vectors) → top-k receitas
-    → prompt com contexto → Claude Haiku 4.5 (Bedrock) → resposta em português
+    → prompt com contexto → Claude Haiku 4.5 no Bedrock → resposta em português
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from typing import Dict, Iterator, List
 import boto3
 
 from api.config import Settings
+from api.embeddings import parse_query_embedding_vector
 
 def _distance_to_similarity(distance: float) -> float:
     """Converte distância vetorial em score de similaridade [0.0, 1.0].
@@ -30,16 +31,6 @@ def _distance_to_similarity(distance: float) -> float:
         Fórmula: similaridade = 1 - distância, com clamp em [0, 1].
     """
     return max(0.0, min(1.0, 1.0 - distance))
-
-
-def _extract_query_embedding(response: dict) -> List[float]:
-    """Extrai o vetor de embedding da resposta do Cohere Embed v4.
-
-    Formato Cohere: {"embeddings": {"float": [[0.1, 0.2, ...]]}}
-    """
-    return response["embeddings"]["float"][0]
-
-
 
 
 def search(query: str, top_k: int, settings: Settings) -> List[dict]:
@@ -56,7 +47,6 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
         top_k: número de receitas a retornar
         settings: configurações do ambiente (região AWS, IDs de modelos, etc)
     """
-    s3 = boto3.client("s3", region_name=settings.aws_region)
     s3vectors = boto3.client("s3vectors", region_name=settings.aws_region)
     bedrock = boto3.client("bedrock-runtime", region_name=settings.aws_region)
     payload = {
@@ -71,7 +61,7 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
         contentType="application/json",
         body=json.dumps(payload).encode("utf-8"),
     )
-    qvec = _extract_query_embedding(json.loads(response["body"].read()))
+    qvec = parse_query_embedding_vector(json.loads(response["body"].read()))
     requested_top_k = max(1, top_k)
     query_result = s3vectors.query_vectors(
         vectorBucketName=settings.vector_bucket_name,
@@ -196,7 +186,8 @@ def generate_answer_stream(query: str, results: List[dict], settings: Settings) 
         chunk = event.get("chunk")
         if not chunk:
             continue
-        delta = json.loads(chunk.get("bytes", b"{}")).get("delta", {}).get("text", "")
+        raw = json.loads(chunk.get("bytes", b"{}"))
+        delta = raw.get("delta", {}).get("text", "")
         if delta:
             yield delta
 

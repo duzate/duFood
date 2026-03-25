@@ -1,6 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import sys
+from pathlib import Path
+
+_root = Path(__file__).resolve().parents[1]
+if str(_root) not in sys.path:
+    sys.path.insert(0, str(_root))
 import csv
 import io
 import json
@@ -9,12 +15,13 @@ import threading
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Dict, Iterable, List, Sequence
 
 import boto3
 import numpy as np
 from botocore.exceptions import ClientError
+
+from api.embeddings import parse_bedrock_embedding_matrix
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 
@@ -114,14 +121,7 @@ def chunked(items: Sequence[RowDoc], size: int) -> Iterable[Sequence[RowDoc]]:
 
 
 def extract_embeddings(response: dict) -> List[List[float]]:
-    if isinstance(response.get("embedding"), list):
-        return [response["embedding"]]
-    emb = response.get("embeddings")
-    if isinstance(emb, dict) and "float" in emb:
-        return emb["float"]
-    if isinstance(emb, list):
-        return emb
-    raise ValueError("Formato de embeddings inesperado")
+    return parse_bedrock_embedding_matrix(response)
 
 
 def _retryable_bedrock_error(exc: Exception) -> bool:
@@ -137,19 +137,6 @@ def _retryable_bedrock_error(exc: Exception) -> bool:
     stop=stop_after_attempt(5),
 )
 def embed_batch(client, model_id: str, texts: List[str], output_dimension: int) -> List[List[float]]:
-    if model_id.startswith("amazon.titan-embed-text"):
-        out: List[List[float]] = []
-        for text in texts:
-            payload = {"inputText": text, "dimensions": output_dimension}
-            response = client.invoke_model(
-                modelId=model_id,
-                accept="application/json",
-                contentType="application/json",
-                body=json.dumps(payload).encode("utf-8"),
-            )
-            parsed = json.loads(response["body"].read())
-            out.extend(extract_embeddings(parsed))
-        return out
     payload = {
         "input_type": "search_document",
         "texts": texts,

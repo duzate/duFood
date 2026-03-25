@@ -62,13 +62,13 @@ variable "vector_distance_metric" {
 variable "bedrock_embedding_model_id" {
   description = "ID do modelo de embedding no Bedrock"
   type        = string
-  default     = "amazon.titan-embed-text-v2:0"
+  default     = "cohere.embed-v4:0"
 }
 
 variable "bedrock_llm_model_id" {
   description = "ID do modelo LLM no Bedrock"
   type        = string
-  default     = "amazon.nova-micro-v1:0"
+  default     = "anthropic.claude-haiku-4-5-20251001-v1:0"
 }
 
 # ── Lambda ───────────────────────────────────────────────

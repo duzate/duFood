@@ -82,10 +82,10 @@ O sistema encontrará a receita mais similar usando **busca vetorial**.
 | Frontend | Streamlit | `frontend/streamlit_app.py` |
 | Backend | FastAPI + Uvicorn | `api/main.py` |
 | Pipeline RAG | boto3 (Bedrock + S3) | `api/rag_pipeline.py` |
-| Embeddings | Amazon Bedrock (Titan / Cohere) | via boto3 |
+| Embeddings | Amazon Bedrock (Cohere) | via boto3 |
 | Busca vetorial | Amazon S3 Vectors | via boto3 s3vectors |
 | Armazenamento | Amazon S3 | imagens, metadados, checkpoints |
-| LLM | Amazon Bedrock (Nova / Claude) | via boto3 |
+| LLM | Amazon Bedrock (Claude Haiku 4.5) | via boto3 |
 
 ### Fluxo de Consulta
 

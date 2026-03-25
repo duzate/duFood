@@ -84,8 +84,7 @@ class TestMakeDoc:
 class TestReadRows:
     """Testes de leitura limitada de CSV.
 
-    CONCEITO: Limitamos a leitura para controlar custo de embeddings.
-    1000 embeddings Titan custam ~$0.01, mas 13.000 custariam ~$0.13.
+    CONCEITO: Limitamos a leitura para controlar custo de embeddings na API.
     """
 
     def test_limits_to_max_rows(self, tmp_path):
@@ -121,11 +120,6 @@ class TestExtractEmbeddings:
     CONCEITO: Similar ao _extract_query_embedding, mas para respostas
     de embedding em batch (múltiplos textos na ingestão).
     """
-
-    def test_titan_single_embedding(self):
-        """Titan retorna um embedding direto."""
-        result = extract_embeddings({"embedding": [0.1, 0.2]})
-        assert result == [[0.1, 0.2]]
 
     def test_cohere_float_embeddings(self):
         """Cohere retorna lista de embeddings em embeddings.float."""

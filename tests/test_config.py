@@ -62,10 +62,10 @@ class TestModelIdPrefixing:
 
     def test_adds_us_prefix_to_anthropic(self, env_vars, monkeypatch):
         """Modelo Anthropic sem prefixo deve receber 'us.' automaticamente."""
-        monkeypatch.setenv("LLM_MODEL_ID", "anthropic.claude-3-5-haiku-20241022-v1:0")
+        monkeypatch.setenv("LLM_MODEL_ID", "anthropic.claude-haiku-4-5-20251001-v1:0")
 
         s = Settings()
-        assert s.llm_model_id == "us.anthropic.claude-3-5-haiku-20241022-v1:0"
+        assert s.llm_model_id == "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 
     def test_adds_us_prefix_to_cohere(self, env_vars, monkeypatch):
         """Modelo Cohere sem prefixo deve receber 'us.' automaticamente."""
@@ -81,8 +81,9 @@ class TestModelIdPrefixing:
         s = Settings()
         assert s.bedrock_model_id == "us.cohere.embed-v4:0"
 
-    def test_does_not_prefix_titan(self, env_vars):
-        """Modelos Amazon (Titan, Nova) não precisam do prefixo 'us.'."""
+    def test_does_not_prefix_amazon_model_ids(self, env_vars, monkeypatch):
+        """IDs que começam com amazon. não recebem prefixo us."""
+        monkeypatch.setenv("BEDROCK_MODEL_ID", "amazon.fake-embedding-v1:0")
         s = Settings()
-        assert s.bedrock_model_id == "amazon.titan-embed-text-v2:0"
+        assert s.bedrock_model_id == "amazon.fake-embedding-v1:0"
         assert not s.bedrock_model_id.startswith("us.")

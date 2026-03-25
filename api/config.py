@@ -22,6 +22,14 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
+def _ensure_us_prefix(model_id: str) -> str:
+    if model_id.startswith("us."):
+        return model_id
+    if model_id.startswith(("anthropic.", "cohere.", "meta.")):
+        return f"us.{model_id}"
+    return model_id
+
+
 def _required_env(name: str) -> str:
     """Lê variável de ambiente obrigatória, falhando rápido se ausente.
 
@@ -42,8 +50,10 @@ class Settings:
     s3_bucket: str = field(default_factory=lambda: _required_env("S3_BUCKET"))
     vector_bucket_name: str = field(default_factory=lambda: _required_env("VECTOR_BUCKET_NAME"))
     vector_index_name: str = field(default_factory=lambda: _required_env("VECTOR_INDEX_NAME"))
-    bedrock_model_id: str = field(default_factory=lambda: _required_env("BEDROCK_MODEL_ID"))
-    llm_model_id: str = field(default_factory=lambda: _required_env("LLM_MODEL_ID"))
+    bedrock_model_id: str = field(
+        default_factory=lambda: _ensure_us_prefix(_required_env("BEDROCK_MODEL_ID"))
+    )
+    llm_model_id: str = field(default_factory=lambda: _ensure_us_prefix(_required_env("LLM_MODEL_ID")))
     llm_max_tokens: int = field(default_factory=lambda: int(_required_env("LLM_MAX_TOKENS")))
     output_dimension: int = field(default_factory=lambda: int(_required_env("OUTPUT_DIMENSION")))
     top_k_default: int = field(default_factory=lambda: int(_required_env("TOP_K_DEFAULT")))

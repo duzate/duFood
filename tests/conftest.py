@@ -26,8 +26,8 @@ _DEFAULT_ENV = {
     "S3_BUCKET": "test-bucket",
     "VECTOR_BUCKET_NAME": "test-vector-bucket",
     "VECTOR_INDEX_NAME": "test-recipes-index",
-    "BEDROCK_MODEL_ID": "amazon.titan-embed-text-v2:0",
-    "LLM_MODEL_ID": "amazon.nova-micro-v1:0",
+    "BEDROCK_MODEL_ID": "cohere.embed-v4:0",
+    "LLM_MODEL_ID": "anthropic.claude-haiku-4-5-20251001-v1:0",
     "LLM_MAX_TOKENS": "300",
     "OUTPUT_DIMENSION": "1024",
     "TOP_K_DEFAULT": "3",
@@ -72,8 +72,8 @@ class FakeSettings:
     s3_bucket: str = "test-bucket"
     vector_bucket_name: str = "test-vector-bucket"
     vector_index_name: str = "test-recipes-index"
-    bedrock_model_id: str = "amazon.titan-embed-text-v2:0"
-    llm_model_id: str = "amazon.nova-micro-v1:0"
+    bedrock_model_id: str = "us.cohere.embed-v4:0"
+    llm_model_id: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
     llm_max_tokens: int = 300
     output_dimension: int = 1024
     top_k_default: int = 3

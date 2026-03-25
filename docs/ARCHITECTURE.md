@@ -19,8 +19,8 @@ graph TB
     end
 
     subgraph "AWS Bedrock"
-        EMB["Embedding Model<br/>(Titan / Cohere)"]
-        LLM["LLM<br/>(Nova / Claude)"]
+        EMB["Embedding Model<br/>(Cohere)"]
+        LLM["LLM<br/>(Claude Haiku 4.5)"]
     end
 
     subgraph "Amazon S3"
@@ -92,10 +92,10 @@ flowchart LR
 |-----------|-----------|-----------|
 | Frontend | Streamlit | Interface web interativa |
 | API | FastAPI + Uvicorn | Backend HTTP com validação Pydantic |
-| Embeddings | Amazon Bedrock (Titan/Cohere) | Transformar texto em vetores |
+| Embeddings | Amazon Bedrock (Cohere) | Transformar texto em vetores |
 | Busca vetorial | Amazon S3 Vectors | KNN (K Nearest Neighbors) |
 | Armazenamento | Amazon S3 | Metadados, imagens, checkpoints |
-| LLM | Amazon Bedrock (Nova/Claude) | Geração de respostas em linguagem natural |
+| LLM | Amazon Bedrock (Claude Haiku 4.5) | Geração de respostas em linguagem natural |
 | Retry | tenacity | Backoff exponencial para chamadas AWS |
 | Paralelismo | concurrent.futures | Upload e ingestão em batch |
 

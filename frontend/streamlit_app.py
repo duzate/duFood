@@ -23,11 +23,13 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-API_SEARCH_URL = os.getenv("API_SEARCH_URL", "")
+api_search_url_env = os.getenv("API_SEARCH_URL", "").strip()
+api_gateway_url_env = os.getenv("API_GATEWAY_URL", "").strip().rstrip("/")
+API_SEARCH_URL = api_search_url_env or (f"{api_gateway_url_env}/search" if api_gateway_url_env else "")
 TOP_K_DEFAULT = int(os.getenv("TOP_K_DEFAULT", "3"))
 
 if not API_SEARCH_URL:
-    raise ValueError("Variavel obrigatoria ausente: API_SEARCH_URL")
+    raise ValueError("Variavel obrigatoria ausente: API_SEARCH_URL (ou API_GATEWAY_URL)")
 
 
 # ── URL helpers ───────────────────────────────────────────────────────────────
@@ -66,6 +68,9 @@ def _presign(image_url: str) -> str:
         return ""
 
 
+_to_http_image_url = _presign
+
+
 # ── Text parsers ──────────────────────────────────────────────────────────────
 
 def _parse_ingredients(raw: str) -> list[str]:
@@ -78,6 +83,11 @@ def _parse_ingredients(raw: str) -> list[str]:
         if t:
             result.append(t[0].upper() + t[1:] if len(t) > 1 else t.upper())
     return result[:18]
+
+
+_retrieve_url_from_search_url = _retrieve_url
+_stream_url_from_search_url = _stream_url
+_split_ingredients = _parse_ingredients
 
 
 def _parse_steps(raw: str) -> list[str]:
@@ -416,8 +426,13 @@ def _render_recipe_card_html(item: dict, rank: int) -> str:
 if submitted and query.strip():
     state: dict = {"results": [], "error": ""}
 
-    with httpx.Client(timeout=60.0) as client:
-        resp = client.post(_retrieve_url(API_SEARCH_URL), json={"query": query, "top_k": int(top_k)})
+    try:
+        with httpx.Client(timeout=60.0) as client:
+            resp = client.post(_retrieve_url(API_SEARCH_URL), json={"query": query, "top_k": int(top_k)})
+    except httpx.HTTPError as exc:
+        state["error"] = f"Falha ao conectar na API: {exc}"
+        st.error(state["error"])
+        st.stop()
 
     if resp.status_code != 200:
         state["error"] = f"Erro na busca vetorial: {resp.text}"
@@ -438,19 +453,22 @@ if submitted and query.strip():
     tab_llm, tab_recipes = st.tabs(["Resposta da IA", "Receitas encontradas"])
 
     def _token_stream() -> Iterator[str]:
-        with httpx.Client(timeout=120.0) as client:
-            with client.stream("POST", _stream_url(API_SEARCH_URL), json={"query": query, "top_k": int(top_k)}) as r:
-                if r.status_code != 200:
-                    return
-                current_event = ""
-                for line in r.iter_lines():
-                    if line.startswith("event: "):
-                        current_event = line[7:].strip()
-                    elif line.startswith("data: "):
-                        if current_event == "token":
-                            yield json.loads(line[6:])
-                        elif current_event == "done":
-                            return
+        try:
+            with httpx.Client(timeout=120.0) as client:
+                with client.stream("POST", _stream_url(API_SEARCH_URL), json={"query": query, "top_k": int(top_k)}) as r:
+                    if r.status_code != 200:
+                        return
+                    current_event = ""
+                    for line in r.iter_lines():
+                        if line.startswith("event: "):
+                            current_event = line[7:].strip()
+                        elif line.startswith("data: "):
+                            if current_event == "token":
+                                yield json.loads(line[6:])
+                            elif current_event == "done":
+                                return
+        except httpx.HTTPError:
+            return
 
     with tab_llm:
         st.markdown('<div class="llm-label">❖ Resposta gerada com Claude Haiku 4.5</div>', unsafe_allow_html=True)

@@ -32,10 +32,10 @@ graph TD
     UI -->|1. POST /search/stream| API(Backend FastAPI<br>api/main.py)
     
     subgraph "Nuvem AWS"
-        Embedder[Bedrock Model<br>amazon.titan-embed-text]
+        Embedder[Bedrock Model<br>cohere.embed-v4]
         VectorDB[(S3 Vectors<br>Banco Vetorial KNN)]
         S3Data[(S3 Bucket Regular<br>Metadados + Imagens)]
-        LLM[Bedrock LLM<br>amazon.nova-micro / Claude]
+        LLM[Bedrock LLM<br>Claude Haiku 4.5]
         Lambda[AWS Lambda<br>Processamento Assíncrono]
     end
 
@@ -91,7 +91,7 @@ graph LR
     Ingestion -->|1 Upload Concorrente| PoolImg[Thread Pool Exec<br>Imagens]
     PoolImg -->|Multi-parts| S3Img[(Buket de Dados<br>/images)]
     
-    Ingestion -->|2 Converte Textos| Bedrock[Bedrock<br>Cohere/Titan Model]
+    Ingestion -->|2 Converte Textos| Bedrock[Bedrock<br>Cohere Embed]
     Bedrock -->|Recebe Embeddings Float| Ingestion
     
     Ingestion -->|3. Pessoas aos Checkpoints JSON| S3Meta[(Bucket de Metadados<br>/metadata)]
@@ -175,12 +175,14 @@ AWS_REGION=us-east-1
 S3_BUCKET=dufood-data-dev
 VECTOR_BUCKET_NAME=dufood-vectors-dev
 VECTOR_INDEX_NAME=recipes-index
-BEDROCK_MODEL_ID=amazon.titan-embed-text-v2:0
-LLM_MODEL_ID=amazon.nova-micro-v1:0
+BEDROCK_MODEL_ID=cohere.embed-v4:0
+LLM_MODEL_ID=anthropic.claude-haiku-4-5-20251001-v1:0
 LLM_MAX_TOKENS=400
 OUTPUT_DIMENSION=1024
 TOP_K_DEFAULT=3
-API_SEARCH_URL=http://localhost:8000/search
+API_GATEWAY_URL=https://SEU_API_ID.execute-api.us-east-1.amazonaws.com
+# opcional: se setado, tem prioridade sobre API_GATEWAY_URL
+# API_SEARCH_URL=https://SEU_API_ID.execute-api.us-east-1.amazonaws.com/search
 ```
 
 ### 4. Processamento Inicial do Dataset
@@ -194,7 +196,7 @@ python scripts/upload_images_s3.py \
   --bucket "$S3_BUCKET" \
   --region "$AWS_REGION" 
 
-# Processa via Bedrock Titan e Alimenta o DB de Vetores
+# Processa via Bedrock Cohere Embed e alimenta o DB de vetores
 python scripts/ingest_vectors_s3.py \
   --zip-path "./data/archive.zip" \
   --bucket "$S3_BUCKET" \
@@ -203,16 +205,10 @@ python scripts/ingest_vectors_s3.py \
   --workers 4
 ```
 
-### 5. Start na Execução Paralela Frontend/Backend
-Você precisa rodar ambos os websockets ativos:
+### 5. Demo com backend já deployado na AWS
+Com backend em Lambda/API Gateway já aplicado via Terraform, rode apenas o frontend local:
 
-Terminal Número 1:
-```bash
-# Rodando o RAG Backend e as Rotas ASGI/SSE HTTP
-uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-Terminal Número 2:
+Terminal:
 ```bash
 # Subindo e injetando a Interface de Client
 streamlit run frontend/streamlit_app.py
