@@ -1,28 +1,27 @@
 from __future__ import annotations
 
 import argparse
-import sys
-from pathlib import Path
-
-_root = Path(__file__).resolve().parents[1]
-if str(_root) not in sys.path:
-    sys.path.insert(0, str(_root))
 import csv
-import io
 import json
+import sys
 import tempfile
 import threading
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, Iterable, List, Sequence
+
+_root = Path(__file__).resolve().parents[1]
+if str(_root) not in sys.path:
+    sys.path.insert(0, str(_root))
 
 import boto3
 import numpy as np
 from botocore.exceptions import ClientError
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from api.embeddings import parse_bedrock_embedding_matrix
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 
 @dataclass

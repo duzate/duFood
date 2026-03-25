@@ -11,7 +11,6 @@ import html
 import json
 import os
 import re
-import textwrap
 from pathlib import Path
 from typing import Iterator
 
@@ -93,7 +92,7 @@ _split_ingredients = _parse_ingredients
 def _parse_steps(raw: str) -> list[str]:
     if not raw:
         return []
-    lines = [l.strip() for l in raw.strip().splitlines() if l.strip()]
+    lines = [line.strip() for line in raw.strip().splitlines() if line.strip()]
     if len(lines) > 1:
         return lines
     parts = re.split(r'\.\s+(?=[A-Z])', raw.strip())
@@ -122,7 +121,7 @@ html, body, [class*="css"] {
 
 .stApp {
     background-color: #030508;
-    background-image: 
+    background-image:
         radial-gradient(at 0% 0%, rgba(249, 115, 22, 0.05) 0px, transparent 50%),
         radial-gradient(at 100% 100%, rgba(251, 191, 36, 0.03) 0px, transparent 50%);
 }
@@ -338,11 +337,11 @@ footer {visibility: hidden;}
 with st.sidebar:
     st.markdown("### ⚙️ Configurações")
     top_k = st.number_input(
-        "Resultados por busca (Top K)", 
-        min_value=1, 
-        max_value=12, 
-        value=TOP_K_DEFAULT, 
-        step=1
+        "Resultados por busca (Top K)",
+        min_value=1,
+        max_value=12,
+        value=TOP_K_DEFAULT,
+        step=1,
     )
     st.markdown("---")
     st.caption("duFood v2.0 • Premium AI")
@@ -356,14 +355,14 @@ st.markdown('<div class="hero-sub">Busca semântica de receitas com IA de últim
 # ── Search Form (The Floating Bar) ───────────────────────────────────────────
 with st.form("search-premium"):
     col_input, col_submit = st.columns([4, 1], vertical_alignment="center")
-    
+
     with col_input:
         query = st.text_input(
             "O que você quer cozinhar?",
             placeholder="Tente: 'Frango com quiabo' ou 'Almoço rápido e saudável'...",
             label_visibility="collapsed"
         )
-    
+
     with col_submit:
         submitted = st.form_submit_button("Buscar ➔", use_container_width=True)
 
@@ -393,7 +392,7 @@ def _render_recipe_card_html(item: dict, rank: int) -> str:
     step_items = _parse_steps(instructions)
     ing_html = "".join(f'<div style="font-size:0.8rem; margin-bottom:2px; display:flex; align-items:center; gap:6px;"><span style="width:4px; height:4px; background:#f97316; border-radius:50%;"></span>{html.escape(i)}</div>' for i in ing_items[:6])
     step_html = "".join(f'<div style="font-size:0.75rem; color:#6b7280; margin-bottom:4px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">• {html.escape(s)}</div>' for s in step_items[:4])
-    
+
     hero_html = f"""<div class="recipe-hero">
 <img src="{escaped_img or 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=1000'}" alt="{escaped_title}">
 <div class="recipe-hero-overlay"></div>
@@ -480,12 +479,12 @@ if submitted and query.strip():
 
     with tab_recipes:
         st.markdown(f'<div class="section-header">{len(results)} receita{"s" if len(results) != 1 else ""} encontrada{"s" if len(results) != 1 else ""}</div>', unsafe_allow_html=True)
-        
+
         slides_html = ""
         for idx, item in enumerate(results, start=1):
             card_html = _render_recipe_card_html(item, idx).replace("\n", "")
             slides_html += f'<div class="carousel-slide">{card_html}</div>'
-        
+
         carousel_html = f'<div class="carousel-wrapper"><div class="carousel-content">{slides_html}</div></div>'
         st.markdown(carousel_html, unsafe_allow_html=True)
         st.info("💡 Arraste horizontalmente para ver todas as receitas.")

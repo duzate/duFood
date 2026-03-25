@@ -15,12 +15,13 @@ Fluxo deste módulo:
 from __future__ import annotations
 
 import json
-from typing import Dict, Iterator, List
+from typing import Iterator, List
 
 import boto3
 
 from api.config import Settings
 from api.embeddings import parse_query_embedding_vector
+
 
 def _distance_to_similarity(distance: float) -> float:
     """Converte distância vetorial em score de similaridade [0.0, 1.0].

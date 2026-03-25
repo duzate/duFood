@@ -4,3 +4,7 @@ line-length = 120
 [lint]
 select = ["E", "F", "I", "W"]
 ignore = ["E501"]
+
+[lint.per-file-ignores]
+"scripts/ingest_vectors_s3.py" = ["E402"]
+"scripts/diagnostics/check_bedrock.py" = ["E402"]
