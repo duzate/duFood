@@ -31,7 +31,11 @@ package/
 *.duckdb
 *.sql
 *.dump
+.package_tmp/
 data/
 dataset/
 datasets/
 db/
+.terraform/
+*.tfstate
+*.tfstate.*

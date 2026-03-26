@@ -88,11 +88,15 @@ def s3_get_json(s3_client, bucket: str, key: str) -> dict:
     return json.loads(obj["Body"].read().decode("utf-8"))
 
 
+from tenacity import RetryError
+
+
 def load_manifest(s3_client, bucket: str, metadata_prefix: str) -> Dict[str, str]:
     key = f"{metadata_prefix.rstrip('/')}/image_manifest.json"
     try:
         return s3_get_json(s3_client, bucket, key)
-    except ClientError:
+    except (ClientError, RetryError):
+        # Se falhar ou der erro de retry (ex: NoSuchKey), retorna dicionário vazio
         return {}
 
 
@@ -100,6 +104,14 @@ def make_doc(row: Dict[str, str], row_id: int, manifest: Dict[str, str], bucket:
     title = (row.get("Title") or "").strip()
     ingredients = (row.get("Ingredients") or "").strip()
     instructions = (row.get("Instructions") or "").strip()
+
+    # S3 Vectors tem limite de 2KB para metadados por record.
+    # Truncamos campos longos para garantir que o 'put_vectors' não falhe.
+    if len(instructions) > 800:
+        instructions = instructions[:797] + "..."
+    if len(ingredients) > 400:
+        ingredients = ingredients[:397] + "..."
+
     image_name = (row.get("Image_Name") or "").strip()
     image_key = manifest.get(image_name, f"s3://{bucket}/images/{image_name}.jpg")
     text = f"{title}\nIngredients: {ingredients}\nInstructions: {instructions}".strip()

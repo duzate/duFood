@@ -12,9 +12,11 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Iterator
 
 import boto3
+import botocore.session
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
 import httpx
 import streamlit as st
 from botocore.exceptions import BotoCoreError, ClientError
@@ -25,7 +27,19 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 api_search_url_env = os.getenv("API_SEARCH_URL", "").strip()
 api_gateway_url_env = os.getenv("API_GATEWAY_URL", "").strip().rstrip("/")
 API_SEARCH_URL = api_search_url_env or (f"{api_gateway_url_env}/search" if api_gateway_url_env else "")
+API_STREAM_URL = os.getenv("API_STREAM_URL", "").strip()
 TOP_K_DEFAULT = int(os.getenv("TOP_K_DEFAULT", "3"))
+
+if "current_page" not in st.session_state:
+    st.session_state.current_page = 0
+if "recipes" not in st.session_state:
+    st.session_state.recipes = []
+if "llm_text" not in st.session_state:
+    st.session_state.llm_text = ""
+if "trigger_stream" not in st.session_state:
+    st.session_state.trigger_stream = False
+if "query" not in st.session_state:
+    st.session_state.query = ""
 
 if not API_SEARCH_URL:
     raise ValueError("Variavel obrigatoria ausente: API_SEARCH_URL (ou API_GATEWAY_URL)")
@@ -34,6 +48,8 @@ if not API_SEARCH_URL:
 # ── URL helpers ───────────────────────────────────────────────────────────────
 
 def _stream_url(search_url: str) -> str:
+    if API_STREAM_URL:
+        return API_STREAM_URL
     base = search_url.rstrip("/")
     return f"{base}/stream" if base.endswith("/search") else f"{base}/search/stream"
 
@@ -142,7 +158,7 @@ html, body, [class*="css"] {
 .block-container {
     padding-top: 4rem !important;
     padding-bottom: 6rem !important;
-    max-width: 850px !important;
+    max-width: 1000px !important;
 }
 
 /* ── Typography ── */
@@ -210,17 +226,17 @@ html, body, [class*="css"] {
 }
 
 /* ── LLM Response (Glass) ── */
-.llm-box {
-    background: rgba(249, 115, 22, 0.03);
-    border: 1px solid rgba(249, 115, 22, 0.1);
-    border-radius: 24px;
-    padding: 2rem;
-    position: relative;
-    overflow: hidden;
-    margin-bottom: 3rem;
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background: rgba(249, 115, 22, 0.03) !important;
+    border: 1px solid rgba(249, 115, 22, 0.1) !important;
+    border-radius: 24px !important;
+    padding: 2rem !important;
+    position: relative !important;
+    overflow: hidden !important;
+    margin-bottom: 3rem !important;
 }
 
-.llm-box::before {
+[data-testid="stVerticalBlockBorderWrapper"]::before {
     content: '';
     position: absolute;
     top: 0; left: 0; width: 100%; height: 2px;
@@ -240,25 +256,12 @@ html, body, [class*="css"] {
     gap: 0.5rem;
 }
 
-/* ── Carousel & Cards ── */
-.carousel-wrapper {
-    margin-bottom: 4rem;
-}
-
-.carousel-content {
+/* ── Vertical Recipe List ── */
+.recipe-list-container {
     display: flex;
-    gap: 2rem;
-    overflow-x: auto;
-    padding: 1rem 0 3rem;
-    scrollbar-width: none;
-    scroll-snap-type: x mandatory;
-}
-
-.carousel-content::-webkit-scrollbar { display: none; }
-
-.carousel-slide {
-    flex: 0 0 450px;
-    scroll-snap-align: center;
+    flex-direction: column;
+    width: 100%;
+    margin-bottom: 1rem;
 }
 
 .recipe-card {
@@ -266,20 +269,34 @@ html, body, [class*="css"] {
     border: 1px solid rgba(255, 255, 255, 0.05);
     border-radius: 24px;
     overflow: hidden;
-    height: 100%;
+    width: 100%;
+    height: 700px;
+    display: flex;
+    flex-direction: column;
     transition: all 0.4s ease;
+}
+
+.recipe-card-content::-webkit-scrollbar {
+    width: 6px;
+}
+.recipe-card-content::-webkit-scrollbar-thumb {
+    background: rgba(249, 115, 22, 0.2);
+    border-radius: 3px;
+}
+.recipe-card-content::-webkit-scrollbar-track {
+    background: transparent;
 }
 
 .recipe-card:hover {
     border-color: rgba(249, 115, 22, 0.3);
-    transform: translateY(-8px);
+    transform: translateY(-4px);
     box-shadow: 0 20px 40px rgba(0,0,0,0.6);
 }
 
 .recipe-hero {
     position: relative;
-    width: 100%;
-    aspect-ratio: 16/10;
+    height: 380px;
+    border-bottom: 2px solid rgba(249, 115, 22, 0.4);
 }
 
 .recipe-hero img {
@@ -404,8 +421,9 @@ def _render_recipe_card_html(item: dict, rank: int) -> str:
 
     ing_items = _parse_ingredients(ingredients)
     step_items = _parse_steps(instructions)
-    ing_html = "".join(f'<div style="font-size:0.8rem; margin-bottom:2px; display:flex; align-items:center; gap:6px;"><span style="width:4px; height:4px; background:#f97316; border-radius:50%;"></span>{html.escape(i)}</div>' for i in ing_items[:6])
-    step_html = "".join(f'<div style="font-size:0.75rem; color:#6b7280; margin-bottom:4px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">• {html.escape(s)}</div>' for s in step_items[:4])
+    
+    ing_html = "".join(f'<div style="font-size:0.8rem; margin-bottom:4px; display:flex; align-items:flex-start; gap:6px; color:#d1d5db;"><span style="color:#f97316; font-weight:bold;">•</span> <span>{html.escape(i)}</span></div>' for i in ing_items)
+    step_html = "".join(f'<div style="font-size:0.8rem; margin-bottom:8px; display:flex; gap:6px; color:#d1d5db;"><span style="color:#f97316; font-weight:bold;">•</span> <span>{html.escape(s)}</span></div>' for s in step_items)
 
     hero_html = f"""<div class="recipe-hero">
 <img src="{escaped_img or 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?q=80&w=1000'}" alt="{escaped_title}">
@@ -419,89 +437,129 @@ def _render_recipe_card_html(item: dict, rank: int) -> str:
 
     return f"""<div class="recipe-card">
 {hero_html}
-<div style="padding: 1.5rem; display: flex; gap: 1.5rem;">
+<div class="recipe-card-content" style="padding: 1.5rem; display: flex; gap: 1.5rem; flex: 1; overflow-y: auto;">
 <div style="flex: 1;">
 <div style="color: #f97316; font-size: 0.65rem; font-weight: 800; text-transform: uppercase; margin-bottom: 0.75rem; letter-spacing:0.1em;">Ingredientes</div>
 <div style="color: #9ca3af;">{ing_html}</div>
 </div>
 <div style="flex: 1.2;">
-<div style="color: #f97316; font-size: 0.65rem; font-weight: 800; text-transform: uppercase; margin-bottom: 0.75rem; letter-spacing:0.1em;">Preparo rápido</div>
+<div style="color: #f97316; font-size: 0.65rem; font-weight: 800; text-transform: uppercase; margin-bottom: 0.75rem; letter-spacing:0.1em;">Preparo da Receita</div>
 <div style="color: #4b5563;">{step_html}</div>
-<div style="margin-top: 10px; color: #f97316; font-size: 0.65rem; font-weight: 700; cursor: pointer;">LER COMPLETO ➔</div>
 </div>
 </div>
 </div>"""
 
-
-
-
-
 if submitted and query.strip():
-    state: dict = {"results": [], "error": ""}
+    st.session_state.recipes = []
+    st.session_state.llm_text = ""
+    st.session_state.current_page = 0
+    st.session_state.trigger_stream = True
+    st.session_state.query = query
 
-    try:
-        with httpx.Client(timeout=60.0) as client:
-            resp = client.post(_retrieve_url(API_SEARCH_URL), json={"query": query, "top_k": int(top_k)})
-    except httpx.HTTPError as exc:
-        state["error"] = f"Falha ao conectar na API: {exc}"
-        st.error(state["error"])
-        st.stop()
+if st.session_state.trigger_stream or len(st.session_state.recipes) > 0:
+    col_recipes, col_llm = st.columns([1.1, 1], gap="large")
 
-    if resp.status_code != 200:
-        state["error"] = f"Erro na busca vetorial: {resp.text}"
-    else:
-        state["results"] = resp.json().get("results", [])
+    with col_recipes:
+        recipe_container = st.empty()
+        btn_container = st.empty()
+        
+    with col_llm:
+        llm_header = st.empty()
+        llm_container = st.empty()
 
-    if state["error"]:
-        st.error(state["error"])
-        st.stop()
+    def _render_single_recipe(card_cont, btn_cont, res: list, page: int):
+        if not res: return
+        page = max(0, min(page, len(res) - 1))
+        item = res[page]
+        with card_cont.container():
+            st.markdown(f'<div class="section-header">Receita {page+1} de {len(res)}</div>', unsafe_allow_html=True)
+            card_html = _render_recipe_card_html(item, page+1).replace("\n", "")
+            st.markdown(f'<div class="recipe-list-container">{card_html}</div>', unsafe_allow_html=True)
+            
+        with btn_cont.container():
+            col1, col2, col3 = st.columns([1, 1, 1])
+            with col1:
+                if st.button("⬅️ Anterior", disabled=(page == 0), use_container_width=True):
+                    st.session_state.current_page -= 1
+                    st.rerun()
+            with col3:
+                if st.button("Próximo ➡️", disabled=(page == len(res) - 1), use_container_width=True):
+                    st.session_state.current_page += 1
+                    st.rerun()
 
-    results = state["results"]
-
-    if not results:
-        st.info("Nenhuma receita encontrada para essa busca.")
-        st.stop()
-
-    # ── LLM Tab + Vector Tab
-    tab_llm, tab_recipes = st.tabs(["Resposta da IA", "Receitas encontradas"])
-
-    def _token_stream() -> Iterator[str]:
+    if st.session_state.trigger_stream:
+        st.session_state.trigger_stream = False
         try:
+            url = _stream_url(API_SEARCH_URL)
+            payload_data = json.dumps({"query": st.session_state.query, "top_k": int(top_k)})
+            headers = {"Content-Type": "application/json"}
+
+            # Autenticar via SigV4 se bater diretamente na Function URL (AWS_IAM)
+            if "lambda-url" in url:
+                session = botocore.session.get_session()
+                credentials = session.get_credentials()
+                if credentials:
+                    request = AWSRequest(method="POST", url=url, data=payload_data)
+                    SigV4Auth(credentials, "lambda", os.getenv("AWS_REGION")).add_auth(request)
+                    headers.update(dict(request.headers))
+
             with httpx.Client(timeout=120.0) as client:
-                with client.stream("POST", _stream_url(API_SEARCH_URL), json={"query": query, "top_k": int(top_k)}) as r:
+                with client.stream("POST", url, content=payload_data, headers=headers) as r:
                     if r.status_code != 200:
-                        return
-                    current_event = ""
-                    for line in r.iter_lines():
-                        if line.startswith("event: "):
-                            current_event = line[7:].strip()
-                        elif line.startswith("data: "):
-                            if current_event == "token":
-                                yield json.loads(line[6:])
-                            elif current_event == "done":
-                                return
-        except httpx.HTTPError:
-            return
+                        st.error(f"Erro na API: {r.status_code} - {r.read().decode('utf-8')}")
+                        st.stop()
 
-    with tab_llm:
-        st.markdown('<div class="llm-label">❖ Resposta gerada com Claude Haiku 4.5</div>', unsafe_allow_html=True)
-        st.markdown('<div class="llm-box">', unsafe_allow_html=True)
-        full_answer = st.write_stream(_token_stream)
-        st.markdown('</div>', unsafe_allow_html=True)
-        if not full_answer:
-            st.markdown('<div class="llm-box" style="color:#334155;">Sem resposta da IA para esta consulta.</div>', unsafe_allow_html=True)
+                    line_iter = r.iter_lines()
 
-    with tab_recipes:
-        st.markdown(f'<div class="section-header">{len(results)} receita{"s" if len(results) != 1 else ""} encontrada{"s" if len(results) != 1 else ""}</div>', unsafe_allow_html=True)
+                    # ── Processamento Unificado do Stream ──
+                    def _unified_stream_generator():
+                        curr_event = ""
+                        results_rendered = False
 
-        slides_html = ""
-        for idx, item in enumerate(results, start=1):
-            card_html = _render_recipe_card_html(item, idx).replace("\n", "")
-            slides_html += f'<div class="carousel-slide">{card_html}</div>'
+                        for line in line_iter:
+                            if not line:
+                                continue
 
-        carousel_html = f'<div class="carousel-wrapper"><div class="carousel-content">{slides_html}</div></div>'
-        st.markdown(carousel_html, unsafe_allow_html=True)
-        st.info("💡 Arraste horizontalmente para ver todas as receitas.")
+                            if line.startswith("event: "):
+                                curr_event = line[7:].strip()
+                            elif line.startswith("data: "):
+                                data_str = line[6:].strip()
 
+                                if curr_event == "results" and not results_rendered:
+                                    try:
+                                        res = json.loads(data_str)
+                                        st.session_state.recipes = res
+                                        _render_single_recipe(recipe_container, btn_container, st.session_state.recipes, st.session_state.current_page)
+                                        llm_header.markdown('<div class="llm-label">❖ Resposta gerada com Claude Haiku 4.5</div>', unsafe_allow_html=True)
+                                        results_rendered = True
+                                    except Exception:
+                                        pass
+
+                                elif curr_event == "token":
+                                    try:
+                                        token = json.loads(data_str)
+                                        yield token
+                                    except Exception:
+                                        yield data_str
+
+                                elif curr_event == "done":
+                                    return
+
+                    with llm_container.container(border=True):
+                        full_text = st.write_stream(_unified_stream_generator)
+                        st.session_state.llm_text = full_text
+
+        except httpx.HTTPError as exc:
+            st.error(f"Falha de conexão com a API: {exc}")
+    else:
+        # Estado passivo (Visualização após termino do stream ou re-render da paginação)
+        if st.session_state.recipes:
+            _render_single_recipe(recipe_container, btn_container, st.session_state.recipes, st.session_state.current_page)
+        if st.session_state.llm_text:
+            llm_header.markdown('<div class="llm-label">❖ Resposta gerada com Claude Haiku 4.5</div>', unsafe_allow_html=True)
+            with llm_container.container(border=True):
+                st.write(st.session_state.llm_text)
+
+# ── Fim do App ──
 
 # ── Fim do App ──

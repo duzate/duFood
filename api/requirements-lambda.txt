@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+mangum
+httpx
+python-dotenv
+tenacity
+numpy
+boto3

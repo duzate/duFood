@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from scripts.upload_images_s3 import build_key, list_images, upload_one
 
 # ── Testes de build_key ──────────────────────────────────────────────────────
@@ -84,42 +86,44 @@ class TestListImages:
 class TestUploadOne:
     """Testes de upload individual com mock do S3.
 
-    CONCEITO (Mock de cliente S3):
-        Substituímos o cliente S3 real por um objeto que simula as
-        respostas de head_object (verificar existência) e upload_file.
+    CONCEITO (Upload Otimizado):
+        O script usa um set de chaves existentes para evitar chamadas de rede (HEAD)
+        repetitivas. Os testes verificam se o upload é pulado quando a chave está no set.
     """
 
     def test_skips_existing_object(self, tmp_path):
-        """Se o objeto já existe no S3, deve retornar 'skipped'."""
+        """Se o objeto já existe no S3 (está no set), deve retornar 'skipped'."""
 
         class FakeS3:
-            def head_object(self, **kwargs):
-                return {}  # Existe
+            def upload_file(self, *args, **kwargs):
+                pytest.fail("Não deveria chamar upload_file para objeto existente")
 
         img = tmp_path / "exists.jpg"
         img.touch()
 
-        status, key = upload_one(FakeS3(), "bucket", "images", img)
+        # Simulamos que a chave já existe no S3 passando-a no set
+        existing = {"images/exists.jpg"}
+        status, key = upload_one(FakeS3(), "bucket", "images", img, existing)
+        
         assert status == "skipped"
         assert key == "images/exists.jpg"
 
     def test_uploads_new_object(self, tmp_path):
-        """Se o objeto não existe, deve fazer upload e retornar 'uploaded'."""
-        from botocore.exceptions import ClientError
+        """Se o objeto não existe (não está no set), deve fazer upload e retornar 'uploaded'."""
 
         class FakeS3:
-            def head_object(self, **kwargs):
-                raise ClientError(
-                    {"Error": {"Code": "404"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
-                    "HeadObject",
-                )
-
+            def __init__(self):
+                self.called = False
             def upload_file(self, file_path, bucket, key):
-                pass  # Simula upload OK
+                self.called = True
 
         img = tmp_path / "new.jpg"
         img.write_text("fake image data")
 
-        status, key = upload_one(FakeS3(), "bucket", "images", img)
+        # Set vazio = nada existe no S3
+        s3 = FakeS3()
+        status, key = upload_one(s3, "bucket", "images", img, set())
+        
         assert status == "uploaded"
         assert key == "images/new.jpg"
+        assert s3.called is True

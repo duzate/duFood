@@ -74,6 +74,7 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
         top_k: número de receitas a retornar
         settings: configurações do ambiente (região AWS, IDs de modelos, etc)
     """
+    print(f"DEBUG: bedrock client initialized for region {settings.aws_region}")
     bedrock = _bedrock_client(settings.aws_region)
     s3vectors = _s3vectors_client(settings.aws_region)
 
@@ -83,22 +84,40 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
         "output_dimension": settings.output_dimension,
         "embedding_types": ["float"],
     }
-    response = bedrock.invoke_model(
-        modelId=settings.bedrock_model_id,
-        accept="application/json",
-        contentType="application/json",
-        body=json.dumps(payload).encode("utf-8"),
-    )
+    print(f"DEBUG: Invoking model {settings.bedrock_model_id}")
+    try:
+        response = bedrock.invoke_model(
+            modelId=settings.bedrock_model_id,
+            accept="application/json",
+            contentType="application/json",
+            body=json.dumps(payload).encode("utf-8"),
+        )
+    except Exception as e:
+        print(f"DEBUG BEDROCK ERROR: {e}")
+        raise
+    print("DEBUG: Bedrock response received")
     qvec = parse_query_embedding_vector(json.loads(response["body"].read()))
     requested_top_k = max(1, top_k)
-    query_result = s3vectors.query_vectors(
-        vectorBucketName=settings.vector_bucket_name,
-        indexName=settings.vector_index_name,
-        topK=requested_top_k,
-        queryVector={"float32": qvec},
-        returnDistance=True,
-        returnMetadata=True,
-    )
+    print(f"DEBUG: Vector Bucket: {settings.vector_bucket_name}")
+    print(f"DEBUG: Index Name: {settings.vector_index_name}")
+    print(f"DEBUG: Top K: {requested_top_k}")
+    print(f"DEBUG: Vector Type: {type(qvec)}")
+    print(f"DEBUG: Vector Size: {len(qvec)}")
+
+    import traceback
+    try:
+        query_result = s3vectors.query_vectors(
+            vectorBucketName=settings.vector_bucket_name,
+            indexName=settings.vector_index_name,
+            topK=requested_top_k,
+            queryVector={"float32": qvec},
+            returnDistance=True,
+            returnMetadata=True,
+        )
+    except Exception as e:
+        print(f"DEBUG ERROR s3vectors: {e}")
+        traceback.print_exc()
+        raise e
     output = []
     for item in query_result.get("vectors", []):
         md = item.get("metadata", {})
@@ -124,9 +143,10 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
 # ── Generation ────────────────────────────────────────────────────────────────
 
 _SYSTEM_PROMPT = (
-    "Você é um assistente culinário especializado em receitas brasileiras. "
-    "Responda em português, de forma objetiva e clara, usando APENAS as informações "
-    "do contexto fornecido. Não invente ingredientes ou passos que não estejam no contexto."
+    "Você é um assistente culinário especializado em receitas. Sua tarefa é responder à pergunta do usuário "
+    "com base APENAS nas receitas fornecidas na tag <documents>. "
+    "Responda diretamente sem preâmbulos (não comece com frases como 'Aqui está a receita', etc.). "
+    "Se as receitas fornecidas não contiverem a resposta, avise o usuário que não possui essa informação."
 )
 
 
@@ -173,27 +193,36 @@ def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
 def _build_user_message(query: str, results: List[dict]) -> str:
     """Constrói a mensagem do usuário com contexto das receitas recuperadas.
 
-    CONCEITO (Prompt Engineering para RAG):
-        O prompt segue o padrão:
-        1. Query do usuário — a pergunta original
-        2. Contexto — receitas recuperadas na etapa de Retrieval
-        3. Instrução de resposta — direciona o formato da saída
-
-        A instrução 'usando apenas o contexto' é crucial para evitar
-        que a LLM alucine com informações não relacionadas.
+    CONCEITO (Melhores Práticas Claude):
+        1. Contexto no topo: textos longos (documentos) devem vir antes da instrução.
+        2. Tags XML: delimitar claramente as diferentes partes do prompt ajuda
+           o Claude a não confundir instruções com conteúdo anexado.
     """
-    context_lines = []
+    xml_parts = ["<documents>"]
     for idx, item in enumerate(results, start=1):
-        context_lines.append(
-            f"{idx}. {item.get('title', '')}\n"
-            f"Ingredientes: {item.get('ingredients', '')}\n"
-            f"Instruções: {item.get('instructions', '')}\n"
+        title = item.get("title", "")
+        ingredients = item.get("ingredients", "")
+        instructions = item.get("instructions", "")
+
+        doc_xml = (
+            f'  <document index="{idx}">\n'
+            f'    <source>{title}</source>\n'
+            f'    <document_content>\n'
+            f'{idx}. {title}\n'
+            f'Ingredientes: {ingredients}\n'
+            f'Instruções: {instructions}\n'
+            f'    </document_content>\n'
+            f'  </document>'
         )
-    context = "\n".join(context_lines)
+        xml_parts.append(doc_xml)
+
+    xml_parts.append("</documents>")
+    context_str = "\n".join(xml_parts)
+
     return (
-        f"Pergunta do usuário: {query}\n\n"
-        f"Contexto de receitas:\n{context}\n"
-        "Resposta:"
+        f"{context_str}\n\n"
+        f"Analise detalhadamente as receitas fornecidas acima e responda à pergunta do usuário.\n\n"
+        f"<input>\n{query}\n</input>"
     )
 
 
@@ -236,6 +265,9 @@ def generate_answer_stream(query: str, results: List[dict], settings: Settings) 
         if not chunk:
             continue
         raw = json.loads(chunk.get("bytes", b"{}"))
-        delta = raw.get("delta", {}).get("text", "")
-        if delta:
-            yield delta
+
+        # Claude 3+ (Messages API) format
+        if raw.get("type") == "content_block_delta":
+            delta = raw.get("delta", {}).get("text", "")
+            if delta:
+                yield delta

@@ -113,15 +113,15 @@ duFood/
 │   └── index_metrics.py       # Pega KPIs do vetor para checar a saúde do S3 Vectors
 ├── frontend/                  # 🎨 Frontend Web com Streamlit
 │   └── streamlit_app.py       # Reescrito pesado com layouts baseados em CSS-Grid/Flexboxes que simulam componentes dinâmicos de React/Vue
-├── infra/                     # ☁️ IaC completo utilizando Terraform
-│   ├── main.tf                # Boilerplate do TF State no S3 remoto e declaração do provider AWS
-│   ├── iam.tf                 # RBAC. Roles seguras em Lambda / Access Control no Bedrock
-│   ├── s3.tf                  # Regras de Bucket, expirações de ciclo e ACL
-│   ├── s3_vectors.tf          # Definição e montagem da Vector Database na nuvem
-│   └── lambda.tf              # Compressão On-The-Fly (`archive_file`) e deployment serverless code
-├── scripts/                   # 🚜 Job Scripts / Tarefas CRON-like
-│   ├── ingest_vectors_s3.py   # Ingestão vetorizada com limite modular de lotes para economia de Requests na AWS Bedrock
-│   └── upload_images_s3.py    # Migrador de mídias otimizado para I/O em Batch para rápido seed
+├── infrastructure/            # 🌎 Ambientes de deploy e módulos Terraform
+│   ├── environments/          # Ambientes (dev, prod)
+│   ├── modules/               # Módulos reaproveitáveis (api, storage)
+│   └── tests/                 # Testes de infraestrutura (.tftest.hcl)
+├── scripts/                   # 🚜 Job Scripts / Tarefas CRON-like / Demos
+│   ├── ingest_vectors_s3.py   # Ingestão vetorizada
+│   ├── upload_images_s3.py    # Migrador de mídias
+│   ├── demo_rag.py            # Script de demonstração do pipeline RAG
+│   └── build_lambda.sh        # Script de empacotamento para AWS Lambda
 └── tests/                     # 🧪 Core Automaton Tests
     ├── conftest.py            # Global Pytest Fixtures e Boto3 Mockers (evita hitar os servers reais em run-local)
     ├── api/                   # Cobertura contra falhas de serialização no pydantic
@@ -154,7 +154,7 @@ pip install -r requirements.txt
 Todo recurso de backend e database será instanciado no seu próprio profile AWS:
 
 ```bash
-cd infra/
+cd infrastructure/environments/dev/
 cp terraform.tfvars.example terraform.tfvars
 # Importante: edite o tfvars com referências e nomes ideais para a sua Account
 

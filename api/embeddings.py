@@ -1,22 +1,17 @@
 """Parsing das respostas de embedding Cohere no Amazon Bedrock (v3/v4)."""
 from __future__ import annotations
 
-from typing import List
 
+def parse_bedrock_embedding_matrix(response: dict) -> list[list[float]]:
+    if "embeddings" not in response:
+        raise ValueError(f"Formato inesperado na resposta do Bedrock: {response}")
+    emb = response["embeddings"]
+    if isinstance(emb, dict):
+        return emb.get("float", [])
+    return emb
 
-def parse_bedrock_embedding_matrix(response: dict) -> List[List[float]]:
-    emb = response.get("embeddings")
-    if emb is None:
-        raise ValueError("Formato inesperado")
-    if isinstance(emb, dict) and "float" in emb:
-        return emb["float"]
-    if isinstance(emb, list):
-        return emb
-    raise ValueError("Formato inesperado")
-
-
-def parse_query_embedding_vector(response: dict) -> List[float]:
-    rows = parse_bedrock_embedding_matrix(response)
-    if not rows:
-        raise ValueError("Formato inesperado")
-    return rows[0]
+def parse_query_embedding_vector(response: dict) -> list[float]:
+    matrix = parse_bedrock_embedding_matrix(response)
+    if not matrix:
+        raise ValueError("Lista de embeddings vazia.")
+    return matrix[0]
