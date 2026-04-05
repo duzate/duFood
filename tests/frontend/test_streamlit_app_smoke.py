@@ -12,12 +12,10 @@ CONCEITO (Separação de Lógica):
 
 from __future__ import annotations
 
-from frontend.streamlit_app import (
-    _parse_ingredients as _split_ingredients,
-    _presign as _to_http_image_url,
-    _retrieve_url as _retrieve_url_from_search_url,
-    _stream_url as _stream_url_from_search_url,
-)
+from frontend.streamlit_app import _parse_ingredients as _split_ingredients
+from frontend.streamlit_app import _presign as _to_http_image_url
+from frontend.streamlit_app import _retrieve_url as _retrieve_url_from_search_url
+from frontend.streamlit_app import _stream_url as _stream_url_from_search_url
 
 
 class TestSplitIngredients:
