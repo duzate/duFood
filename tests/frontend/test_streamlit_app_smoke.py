@@ -9,6 +9,7 @@ CONCEITO (Separação de Lógica):
     Funções como _split_ingredients() e _retrieve_url_from_search_url()
     são lógica pura que pode ser testada sem o Streamlit rodando.
 """
+
 from __future__ import annotations
 
 from frontend.streamlit_app import (

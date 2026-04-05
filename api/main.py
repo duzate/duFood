@@ -5,6 +5,7 @@ Endpoints:
     POST /retrieve      — apenas busca vetorial, sem LLM
     POST /search/stream — busca + resposta da LLM em streaming (SSE)
 """
+
 from __future__ import annotations
 
 from functools import lru_cache
