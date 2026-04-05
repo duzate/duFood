@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>duFood — AI Recipe Assistant</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <h1 class="hero-title">duFood</h1>
+        <p class="hero-sub">Busca semântica de receitas com IA de última geração.</p>
+
+        <div id="llm-container" class="llm-response" style="display: none;">
+            <div style="color: var(--primary); font-weight: 800; font-size: 0.7rem; text-transform: uppercase; margin-bottom: 1rem; letter-spacing: 0.1em;">Assistente duFood</div>
+            <div id="llm-content"></div>
+        </div>
+
+        <div id="recipe-grid" class="recipe-grid">
+            <!-- Recipes will be injected here -->
+        </div>
+    </div>
+
+    <div class="search-fixed">
+        <form class="search-form" id="search-form">
+            <input type="text" id="search-input" class="search-input" placeholder="O que vamos cozinhar hoje?" autocomplete="off">
+            <button type="submit" class="search-btn">Buscar ➔</button>
+        </form>
+    </div>
+
+    <script src="/static/js/main.js"></script>
+</body>
+</html>

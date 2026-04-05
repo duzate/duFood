@@ -75,7 +75,7 @@ jobs:
             --target ./package \
             --platform manylinux2014_x86_64 \
             --only-binary=:all: \
-            fastapi uvicorn boto3 python-dotenv httpx tenacity numpy mangum
+            fastapi uvicorn boto3 python-dotenv httpx tenacity numpy mangum jinja2
 
       - name: 📁 Copiar código da aplicação
         run: |

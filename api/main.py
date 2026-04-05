@@ -12,15 +12,35 @@ import json
 from functools import lru_cache
 
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
-from starlette.responses import StreamingResponse
 
 from api.config import Settings
 from api.rag_pipeline import generate_answer, generate_answer_stream, search
 
 app = FastAPI(title="Assistente de Receitas RAG")
+
+# Suporte a arquivos estáticos e templates (Frontend unificado)
+app.mount("/static", StaticFiles(directory="api/static"), name="static")
+templates = Jinja2Templates(directory="api/templates")
+
+
+@app.get("/")
+async def root(request: Request):
+    """Serve o frontend integrado."""
+    return templates.TemplateResponse(request=request, name="index.html")
+
+
+@app.get("/search/stream")
+async def search_stream_get(query: str, top_k: int = 3):
+    """Wrapper GET para o streaming (compatível com EventSource do browser)."""
+    return StreamingResponse(
+        generate_answer_stream(query, top_k),
+        media_type="text/event-stream"
+    )
 
 @app.exception_handler(BotoCoreError)
 @app.exception_handler(ClientError)

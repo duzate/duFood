@@ -67,8 +67,8 @@ resource "aws_apigatewayv2_api" "this" {
 
   cors_configuration {
     allow_origins = var.cors_allowed_origins
-    allow_methods = ["POST", "OPTIONS"]
-    allow_headers = ["Content-Type"]
+    allow_methods = ["GET", "POST", "OPTIONS"]
+    allow_headers = ["Content-Type", "Authorization"]
     max_age       = 3600
   }
 
@@ -113,7 +113,7 @@ resource "aws_lambda_permission" "apigw" {
 
 resource "aws_lambda_function_url" "this" {
   function_name      = aws_lambda_function.this.function_name
-  authorization_type = "AWS_IAM"
+  authorization_type = "NONE"
   invoke_mode        = "RESPONSE_STREAM"
 
   cors {
@@ -130,5 +130,5 @@ resource "aws_lambda_permission" "url" {
   action                 = "lambda:InvokeFunctionUrl"
   function_name          = aws_lambda_function.this.function_name
   principal              = "*"
-  function_url_auth_type = aws_lambda_function_url.this.authorization_type
+  function_url_auth_type = "NONE"
 }
