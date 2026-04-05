@@ -15,10 +15,10 @@ from pathlib import Path
 
 import boto3
 import botocore.session
-from botocore.auth import SigV4Auth
-from botocore.awsrequest import AWSRequest
 import httpx
 import streamlit as st
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
 from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
 
@@ -421,7 +421,7 @@ def _render_recipe_card_html(item: dict, rank: int) -> str:
 
     ing_items = _parse_ingredients(ingredients)
     step_items = _parse_steps(instructions)
-    
+
     ing_html = "".join(f'<div style="font-size:0.8rem; margin-bottom:4px; display:flex; align-items:flex-start; gap:6px; color:#d1d5db;"><span style="color:#f97316; font-weight:bold;">•</span> <span>{html.escape(i)}</span></div>' for i in ing_items)
     step_html = "".join(f'<div style="font-size:0.8rem; margin-bottom:8px; display:flex; gap:6px; color:#d1d5db;"><span style="color:#f97316; font-weight:bold;">•</span> <span>{html.escape(s)}</span></div>' for s in step_items)
 
@@ -462,20 +462,21 @@ if st.session_state.trigger_stream or len(st.session_state.recipes) > 0:
     with col_recipes:
         recipe_container = st.empty()
         btn_container = st.empty()
-        
+
     with col_llm:
         llm_header = st.empty()
         llm_container = st.empty()
 
     def _render_single_recipe(card_cont, btn_cont, res: list, page: int):
-        if not res: return
+        if not res:
+            return
         page = max(0, min(page, len(res) - 1))
         item = res[page]
         with card_cont.container():
             st.markdown(f'<div class="section-header">Receita {page+1} de {len(res)}</div>', unsafe_allow_html=True)
             card_html = _render_recipe_card_html(item, page+1).replace("\n", "")
             st.markdown(f'<div class="recipe-list-container">{card_html}</div>', unsafe_allow_html=True)
-            
+
         with btn_cont.container():
             col1, col2, col3 = st.columns([1, 1, 1])
             with col1:
