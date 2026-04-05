@@ -7,14 +7,14 @@ Endpoints:
 """
 from __future__ import annotations
 
-import json
 from functools import lru_cache
+import json
 
-from fastapi import FastAPI, HTTPException
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.responses import StreamingResponse
-from botocore.exceptions import BotoCoreError, ClientError
 
 from api.config import Settings
 from api.rag_pipeline import generate_answer, generate_answer_stream, search

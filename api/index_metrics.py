@@ -3,10 +3,10 @@ from __future__ import annotations
 import json
 from typing import Dict, Set
 
-from api.config import Settings
-from api.rag_pipeline import _bedrock_client, _s3vectors_client  # clientes cacheados
-
 import boto3  # apenas para o client S3 padrão (s3vectors cacheado via rag_pipeline)
+
+from api.config import Settings
+from api.rag_pipeline import _s3vectors_client  # clientes cacheados
 
 
 def _list_vector_keys(

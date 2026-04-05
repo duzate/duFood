@@ -26,7 +26,7 @@ class Settings:
         self.vector_index_name = self.vector_index_name or os.getenv("VECTOR_INDEX_NAME", "")
         self.bedrock_model_id = self.bedrock_model_id or os.getenv("BEDROCK_MODEL_ID", "")
         self.llm_model_id = self.llm_model_id or os.getenv("LLM_MODEL_ID", "")
-        
+
         # Converte tipos se vierem como string (do os.getenv)
         self.llm_max_tokens = int(os.getenv("LLM_MAX_TOKENS", self.llm_max_tokens))
         self.output_dimension = int(os.getenv("OUTPUT_DIMENSION", self.output_dimension))

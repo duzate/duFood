@@ -104,7 +104,7 @@ class TestUploadOne:
         # Simulamos que a chave já existe no S3 passando-a no set
         existing = {"images/exists.jpg"}
         status, key = upload_one(FakeS3(), "bucket", "images", img, existing)
-        
+
         assert status == "skipped"
         assert key == "images/exists.jpg"
 
@@ -123,7 +123,7 @@ class TestUploadOne:
         # Set vazio = nada existe no S3
         s3 = FakeS3()
         status, key = upload_one(s3, "bucket", "images", img, set())
-        
+
         assert status == "uploaded"
         assert key == "images/new.jpg"
         assert s3.called is True
