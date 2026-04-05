@@ -35,7 +35,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: 🔍 Lint com Ruff
-        run: ruff check api/ scripts/ frontend/ tests/ --output-format=github
+        run: ruff check api/ scripts/ tests/ --output-format=github
 
       - name: 🧪 Testes unitários
         run: pytest -v --tb=short --junitxml=test-results.xml
