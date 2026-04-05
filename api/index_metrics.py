@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 from typing import Dict, Set
 
-import boto3
-
 from api.config import Settings
+from api.rag_pipeline import _bedrock_client, _s3vectors_client  # clientes cacheados
+
+import boto3  # apenas para o client S3 padrão (s3vectors cacheado via rag_pipeline)
 
 
 def _list_vector_keys(
@@ -75,7 +76,7 @@ def evaluate_index_metrics(
         raise ValueError("max_results deve ser >= 1")
 
     s3 = boto3.client("s3", region_name=settings.aws_region)
-    s3vectors = boto3.client("s3vectors", region_name=settings.aws_region)
+    s3vectors = _s3vectors_client(settings.aws_region)
 
     index_response = s3vectors.get_index(
         vectorBucketName=settings.vector_bucket_name,

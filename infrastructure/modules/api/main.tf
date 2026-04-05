@@ -34,7 +34,6 @@ resource "aws_lambda_function" "this" {
 
   environment {
     variables = {
-      AWS_REGION_NAME    = var.aws_region
       S3_BUCKET          = var.s3_bucket_id
       VECTOR_BUCKET_NAME = var.vector_bucket_name
       VECTOR_INDEX_NAME  = var.vector_index_name
@@ -82,8 +81,8 @@ resource "aws_apigatewayv2_stage" "this" {
   auto_deploy = true
 
   default_route_settings {
-    throttling_burst_limit = 50
-    throttling_rate_limit  = 20
+    throttling_burst_limit = var.environment == "prod" ? 200 : 50
+    throttling_rate_limit  = var.environment == "prod" ? 100 : 20
   }
 
   tags = { Name = "${var.project_name}-${var.environment}-stage" }
@@ -128,8 +127,8 @@ resource "aws_lambda_function_url" "this" {
 
 resource "aws_lambda_permission" "url" {
   statement_id           = "AllowFunctionUrlInvoke"
-  action                = "lambda:InvokeFunctionUrl"
-  function_name         = aws_lambda_function.this.function_name
-  principal             = "*"
-  function_url_auth_type = "NONE"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.this.function_name
+  principal              = "*"
+  function_url_auth_type = aws_lambda_function_url.this.authorization_type
 }

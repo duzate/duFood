@@ -36,7 +36,7 @@ module "storage" {
   source = "../../modules/storage"
 
   project_name           = var.project_name
-  environment            = "prod"
+  environment            = var.environment
   aws_region             = var.aws_region
   vector_index_name      = var.vector_index_name
   vector_dimension       = var.vector_dimension
@@ -47,9 +47,9 @@ module "api" {
   source = "../../modules/api"
 
   project_name               = var.project_name
-  environment                = "prod"
+  environment                = var.environment
   aws_region                 = var.aws_region
-  
+
   s3_bucket_id               = module.storage.s3_bucket_id
   s3_bucket_arn              = module.storage.s3_bucket_arn
   vector_bucket_name         = module.storage.vector_bucket_name
@@ -62,7 +62,7 @@ module "api" {
   lambda_zip_path            = var.lambda_zip_path
   llm_max_tokens             = var.llm_max_tokens
   top_k_default              = var.top_k_default
-  
+
   # Em produção, explicitamente configuramos domínios confiáveis
-  cors_allowed_origins       = ["https://dufood.app", "https://www.dufood.app"]
+  cors_allowed_origins       = var.cors_allowed_origins
 }

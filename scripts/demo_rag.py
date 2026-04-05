@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 # 1. SETUP: Garante que o diretório raiz está no PYTHONPATH para importar 'api'
-ROOT_DIR = Path(__file__).resolve().parent
+ROOT_DIR = Path(__file__).resolve().parents[1]  # raiz do projeto (um nível acima de scripts/)
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 

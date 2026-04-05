@@ -64,30 +64,24 @@ class FakeS3VectorsClient:
         raise AssertionError(f"chamada inesperada list_vectors: {kwargs}")
 
 
-@pytest.fixture
-def fake_settings():
-    class _Settings:
+
+def test_evaluate_index_metrics(monkeypatch, fake_settings):
+    """Valida cálculo de métricas de cobertura entre vetores e metadados."""
+    # fake_settings vem do conftest.py (aws_region=us-east-1, s3_bucket=test-bucket)
+    # Sobrescrevemos apenas os campos relevantes para este teste via objeto simples
+    class _LocalSettings:
         aws_region = "us-east-1"
         s3_bucket = "bucket"
         vector_bucket_name = "v-bucket"
         vector_index_name = "recipes"
 
-    return _Settings()
+    settings = _LocalSettings()
 
-
-def test_evaluate_index_metrics(monkeypatch, fake_settings):
-    def _fake_client(service_name: str, region_name: str):
-        assert region_name == "us-east-1"
-        if service_name == "s3":
-            return FakeS3Client()
-        if service_name == "s3vectors":
-            return FakeS3VectorsClient()
-        raise AssertionError(f"servico inesperado: {service_name}")
-
-    monkeypatch.setattr("api.index_metrics.boto3.client", _fake_client)
+    monkeypatch.setattr("api.index_metrics.boto3.client", lambda svc, region_name: FakeS3Client())
+    monkeypatch.setattr("api.index_metrics._s3vectors_client", lambda region: FakeS3VectorsClient())
 
     metrics = evaluate_index_metrics(
-        settings=fake_settings,
+        settings=settings,
         metadata_prefix="metadata",
         segment_count=2,
         max_results=1000,

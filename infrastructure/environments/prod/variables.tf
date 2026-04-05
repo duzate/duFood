@@ -1,7 +1,18 @@
 variable "aws_region" {
-  description = "Região AWS"
+  description = "Região AWS onde os recursos serão provisionados"
   type        = string
   default     = "us-east-1"
+}
+
+variable "environment" {
+  description = "Ambiente (dev, staging, prod)"
+  type        = string
+  default     = "prod"
+
+  validation {
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "Environment must be one of: dev, staging, prod."
+  }
 }
 
 variable "project_name" {
@@ -65,7 +76,7 @@ variable "top_k_default" {
 }
 
 variable "cors_allowed_origins" {
-  description = "CORS Origens Permitidas"
+  description = "Origens permitidas no CORS. Não deve conter '*' em prod."
   type        = list(string)
-  default     = ["*"] # Sobrescrito no main.tf
+  default     = ["https://dufood.app", "https://www.dufood.app"]
 }

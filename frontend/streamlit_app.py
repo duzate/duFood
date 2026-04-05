@@ -115,7 +115,7 @@ def _parse_ingredients(raw: str) -> list[str]:
     return result[:18]
 
 
-_stream_url_from_search_url = _stream_url
+
 
 
 def _parse_steps(raw: str) -> list[str]:
@@ -559,7 +559,5 @@ if st.session_state.trigger_stream or len(st.session_state.recipes) > 0:
             llm_header.markdown('<div class="llm-label">❖ Resposta gerada com Claude Haiku 4.5</div>', unsafe_allow_html=True)
             with llm_container.container(border=True):
                 st.write(st.session_state.llm_text)
-
-# ── Fim do App ──
 
 # ── Fim do App ──

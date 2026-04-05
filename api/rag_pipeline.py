@@ -20,6 +20,8 @@ CONCEITO (Client Caching):
 from __future__ import annotations
 
 import json
+import logging
+import traceback
 from functools import lru_cache
 from typing import Iterator, List
 
@@ -27,6 +29,8 @@ import boto3
 
 from api.config import Settings
 from api.embeddings import parse_query_embedding_vector
+
+logger = logging.getLogger(__name__)
 
 # ── Clientes boto3 cacheados por processo ─────────────────────────────────────
 # CONCEITO: Em Lambda, o container é reutilizado entre invocações (warm start).
@@ -74,7 +78,6 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
         top_k: número de receitas a retornar
         settings: configurações do ambiente (região AWS, IDs de modelos, etc)
     """
-    print(f"DEBUG: bedrock client initialized for region {settings.aws_region}")
     bedrock = _bedrock_client(settings.aws_region)
     s3vectors = _s3vectors_client(settings.aws_region)
 
@@ -84,7 +87,6 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
         "output_dimension": settings.output_dimension,
         "embedding_types": ["float"],
     }
-    print(f"DEBUG: Invoking model {settings.bedrock_model_id}")
     try:
         response = bedrock.invoke_model(
             modelId=settings.bedrock_model_id,
@@ -92,19 +94,13 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
             contentType="application/json",
             body=json.dumps(payload).encode("utf-8"),
         )
-    except Exception as e:
-        print(f"DEBUG BEDROCK ERROR: {e}")
+    except Exception:
+        logger.exception("Erro ao invocar Bedrock embedding model=%s", settings.bedrock_model_id)
         raise
-    print("DEBUG: Bedrock response received")
+
     qvec = parse_query_embedding_vector(json.loads(response["body"].read()))
     requested_top_k = max(1, top_k)
-    print(f"DEBUG: Vector Bucket: {settings.vector_bucket_name}")
-    print(f"DEBUG: Index Name: {settings.vector_index_name}")
-    print(f"DEBUG: Top K: {requested_top_k}")
-    print(f"DEBUG: Vector Type: {type(qvec)}")
-    print(f"DEBUG: Vector Size: {len(qvec)}")
 
-    import traceback
     try:
         query_result = s3vectors.query_vectors(
             vectorBucketName=settings.vector_bucket_name,
@@ -114,10 +110,10 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
             returnDistance=True,
             returnMetadata=True,
         )
-    except Exception as e:
-        print(f"DEBUG ERROR s3vectors: {e}")
+    except Exception:
+        logger.exception("Erro ao consultar S3 Vectors bucket=%s index=%s", settings.vector_bucket_name, settings.vector_index_name)
         traceback.print_exc()
-        raise e
+        raise
     output = []
     for item in query_result.get("vectors", []):
         md = item.get("metadata", {})
