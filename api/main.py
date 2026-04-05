@@ -12,13 +12,13 @@ import json
 from functools import lru_cache
 
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from api.config import Settings
+from api.config import Settings, get_settings
 from api.rag_pipeline import generate_answer, generate_answer_stream, search
 
 app = FastAPI(title="Assistente de Receitas RAG")
@@ -35,12 +35,24 @@ async def root(request: Request):
 
 
 @app.get("/search/stream")
-async def search_stream_get(query: str, top_k: int = 3):
-    """Wrapper GET para o streaming (compatível com EventSource do browser)."""
-    return StreamingResponse(
-        generate_answer_stream(query, top_k),
-        media_type="text/event-stream"
-    )
+async def search_stream_get(query: str, top_k: int = 3, settings: Settings = Depends(get_settings)):
+    """Wrapper GET para o streaming no formato SSE esperado pelo frontend JS."""
+    def sse_generator():
+        try:
+            results = search(query, top_k, settings)
+            # 1. Enviar receitas PRIMEIRO
+            yield f"data: {json.dumps({'type': 'recipes', 'content': results})}\n\n"
+            
+            # 2. Enviar tokens da LLM
+            for token in generate_answer_stream(query, results, settings):
+                yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
+            
+            # 3. Sinalizar fim
+            yield f"data: {json.dumps({'type': 'done'})}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'content': str(e)})}\n\n"
+
+    return StreamingResponse(sse_generator(), media_type="text/event-stream")
 
 @app.exception_handler(BotoCoreError)
 @app.exception_handler(ClientError)
@@ -60,11 +72,6 @@ async def value_error_handler(request, exc):
         status_code=400,
         content={"detail": str(exc)},
     )
-
-
-@lru_cache
-def get_settings() -> Settings:
-    return Settings()
 
 
 class SearchRequest(BaseModel):
