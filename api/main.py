@@ -9,7 +9,6 @@ Endpoints:
 from __future__ import annotations
 
 import json
-from functools import lru_cache
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, Request
@@ -42,11 +41,11 @@ async def search_stream_get(query: str, top_k: int = 3, settings: Settings = Dep
             results = search(query, top_k, settings)
             # 1. Enviar receitas PRIMEIRO
             yield f"data: {json.dumps({'type': 'recipes', 'content': results})}\n\n"
-            
+
             # 2. Enviar tokens da LLM
             for token in generate_answer_stream(query, results, settings):
                 yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
-            
+
             # 3. Sinalizar fim
             yield f"data: {json.dumps({'type': 'done'})}\n\n"
         except Exception as e:
