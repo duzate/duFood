@@ -68,5 +68,5 @@ module "api" {
   lambda_zip_path            = var.lambda_zip_path
   llm_max_tokens             = var.llm_max_tokens
   top_k_default              = var.top_k_default
-  cors_allowed_origins       = var.cors_allowed_origins
+  cors_allowed_origins       = ["*"]
 }
