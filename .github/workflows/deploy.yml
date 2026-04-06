@@ -75,7 +75,7 @@ jobs:
             --target ./package \
             --platform manylinux2014_x86_64 \
             --only-binary=:all: \
-            boto3 uvicorn httpx tenacity pydantic
+            boto3 uvicorn httpx tenacity pydantic pydantic-settings
 
       - name: 📦 Instalar dependências pure-Python
         run: |
