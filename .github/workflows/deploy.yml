@@ -76,12 +76,11 @@ jobs:
         run: terraform init
 
       # ── Garantir que o ECR existe antes do build ──
-      - name: 📦 Terraform Apply (ECR Repo Only)
-        working-directory: infrastructure/environments/${{ env.TF_ENV }}
+      # Usamos o CLI em vez de 'terraform apply -target' para evitar erros de 'moved' resources.
+      - name: 📦 Ensure ECR Repository exists
         run: |
-          terraform apply -auto-approve \
-            -target=module.api.aws_ecr_repository.this[0] \
-            -var="environment=${{ env.TF_ENV }}"
+          aws ecr create-repository --repository-name ${{ env.PROJECT }}-${{ env.TF_ENV }}-api --region ${{ env.AWS_REGION }} || \
+          echo "ECR Repository already exists."
 
       - name: 🔑 Login no Amazon ECR
         id: login-ecr

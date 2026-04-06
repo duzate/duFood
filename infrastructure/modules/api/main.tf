@@ -1,16 +1,8 @@
 # ── ECR Repository ─────────────────────────────────────────────────────────────
-resource "aws_ecr_repository" "this" {
-  count = var.package_type == "Image" ? 1 : 0
-  name  = "${var.project_name}-${var.environment}-api"
-
-  image_tag_mutability = "MUTABLE"
-  force_delete         = true
-
-  image_scanning_configuration {
-    scan_on_push = true
-  }
-
-  tags = { Name = "${var.project_name}-${var.environment}-ecr" }
+module "ecr" {
+  source          = "../ecr"
+  count           = var.package_type == "Image" ? 1 : 0
+  repository_name = "${var.project_name}-${var.environment}-api"
 }
 
 # ── Lambda & API Gateway Module ───────────────────────────────────────────────
