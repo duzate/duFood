@@ -170,6 +170,7 @@ jobs:
 
           echo "Removendo Lambda permission conflitante para permitir recriação..."
           aws lambda remove-permission --function-name "${PROJECT}-${ENV}-api" --statement-id "AllowAPIGatewayInvoke" >/dev/null 2>&1 || true
+          aws lambda remove-permission --function-name "${PROJECT}-${ENV}-api" --statement-id "AllowFunctionUrlInvoke" >/dev/null 2>&1 || true
 
       - name: 🏗️ Terraform Init
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
@@ -192,6 +193,7 @@ jobs:
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: |
           echo "api_url=$(terraform output -raw api_gateway_url)" >> $GITHUB_OUTPUT
+          echo "lambda_url=$(terraform output -raw lambda_function_url)" >> $GITHUB_OUTPUT
           echo "lambda_name=$(terraform output -raw lambda_function_name)" >> $GITHUB_OUTPUT
 
       - name: ✅ Resumo do deploy
@@ -201,6 +203,7 @@ jobs:
           echo "| Item | Valor |" >> $GITHUB_STEP_SUMMARY
           echo "|------|-------|" >> $GITHUB_STEP_SUMMARY
           echo "| **Ambiente** | \`${{ env.TF_ENV }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **URL da Aplicação** | [Acessar Chat](${{ steps.output.outputs.lambda_url }}) |" >> $GITHUB_STEP_SUMMARY
           echo "| **API URL** | ${{ steps.output.outputs.api_url }} |" >> $GITHUB_STEP_SUMMARY
           echo "| **Lambda** | \`${{ steps.output.outputs.lambda_name }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| **Branch** | \`${{ github.ref_name }}\` |" >> $GITHUB_STEP_SUMMARY
