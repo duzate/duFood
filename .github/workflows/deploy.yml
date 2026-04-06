@@ -77,9 +77,10 @@ jobs:
             --only-binary=:all: \
             fastapi uvicorn boto3 python-dotenv httpx tenacity numpy mangum jinja2
 
-      - name: 📁 Copiar código da aplicação
+      - name: 📁 Copiar código da aplicação e run.sh
         run: |
           cp -r api/ package/api/
+          cp run.sh package/
 
       - name: 🗜️ Criar zip
         run: |
