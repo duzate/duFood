@@ -1,49 +1,114 @@
-name: 🚀 Deploy App (Docker)
+# Deploy — Build + Terraform + Lambda
+#
+# CONCEITO (CD — Continuous Deployment):
+#   CD automatiza o deploy a cada push na branch.
+#   - develop → ambiente DEV (testes, validação)
+#   - main    → ambiente PROD (produção)
+#
+# CONCEITO (Environments no GitHub):
+#   GitHub Actions usa o nome da branch para determinar o ambiente.
+#   Cada ambiente pode ter secrets e variáveis diferentes.
+#
+# Secrets necessários (configurar em Settings > Secrets):
+#   - AWS_ACCESS_KEY_ID
+#   - AWS_SECRET_ACCESS_KEY
+
+name: Deploy — Lambda + Terraform
 
 on:
   push:
-    branches: [ main, develop ]
-  workflow_dispatch:
+    branches: [main, develop]
+
+# CONCEITO (concurrency):
+#   Garante que apenas um deploy por ambiente roda por vez,
+#   cancelando deploys anteriores se um novo push acontecer.
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: true
 
 env:
   AWS_REGION: us-east-1
   PYTHON_VERSION: "3.12"
-  TF_VERSION: "1.7.0"
-  PROJECT: dufood
+  TF_VERSION: "1.9"
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
-  # ── Job 1: Build Zip via Docker (Garantia de Compatibilidade e Custo Zero) ──
-  build:
-    name: 🏗️ Docker-to-Zip Build
+  # ── Job 1: CI (lint + tests) ─────────────────────────────
+  ci:
+    name: 🔍 Lint + 🧪 Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: 🐳 Build Lambda Package inside Docker
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: 📦 Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: 🔍 Lint
+        run: ruff check api/ scripts/ frontend/ tests/ --output-format=github
+
+      - name: 🧪 Tests
+        run: pytest -v --tb=short
+
+  # ── Job 2: Build (zip Lambda) ────────────────────────────
+  build:
+    name: 📦 Build Lambda Package
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # CONCEITO (Lambda Package):
+      #   O zip deve conter o código da aplicação + dependências.
+      #   Instalamos as deps em um diretório temporário e criamos o zip.
+      - name: 📦 Instalar dependências no pacote
         run: |
-          # Criamos um container temporário para instalar as deps no Amazon Linux 2023
-          docker build -t lambda-builder -f Dockerfile.build .
-          # Extraímos o zip resultante do container
-          docker run --name builder lambda-builder
-          docker cp builder:/var/task/lambda.zip ./lambda.zip
-          docker rm builder
+          pip install \
+            --target ./package \
+            --platform manylinux2014_x86_64 \
+            --only-binary=:all: \
+            fastapi uvicorn boto3 python-dotenv httpx tenacity numpy mangum jinja2
+
+      - name: 📁 Copiar código da aplicação
+        run: |
+          cp -r api/ package/api/
+
+      - name: 🗜️ Criar zip
+        run: |
+          cd package
+          zip -r ../lambda.zip . -x '*.pyc' '__pycache__/*'
 
       - name: 📤 Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: lambda-package
           path: lambda.zip
-          retention-days: 1
+          retention-days: 5
 
-  # ── Job 2: Deploy Infrastructure ─────────────────────────────────────
+  # ── Job 3: Deploy ────────────────────────────────────────
   deploy:
     name: 🚀 Deploy (${{ github.ref_name == 'main' && 'prod' || 'dev' }})
     needs: build
     runs-on: ubuntu-latest
+
+    # CONCEITO (Environment):
+    #   O environment do GitHub permite configurar secrets por ambiente
+    #   e adicionar regras de proteção (ex: aprovação manual para prod).
     environment:
       name: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      url: ${{ steps.output.outputs.api_url }}
+
     env:
       TF_ENV: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -54,21 +119,68 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
+      - name: 📥 Download Lambda package
+        uses: actions/download-artifact@v4
+        with:
+          name: lambda-package
+          path: .
+
       - name: 🏗️ Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
+      # CONCEITO (Terraform Workspace):
+      #   Workspaces permitem manter states separados para dev e prod
+      #   usando a mesma configuração Terraform.
+      - name: 🪣 Criar bucket de state Terraform (se não existir)
+        run: |
+          aws s3api create-bucket \
+            --bucket dufood-tfstate-710857569810 \
+            --region us-east-1 \
+          2>&1 | grep -v "BucketAlreadyOwnedByYou" || true
+          aws s3api put-bucket-versioning \
+            --bucket dufood-tfstate-710857569810 \
+            --versioning-configuration Status=Enabled || true
+
+      # CONCEITO (Cleanup Legado):
+      #   Recursos criados em runs antigos (sem state) podem bloquear o Terraform.
+      #   Limpamos o que for "lixo" via CLI para garantir um deploy limpo.
+      - name: 🧹 Limpeza de recursos legados (User/Attachments)
+        run: |
+          ENV="${{ env.TF_ENV }}"
+          PROJECT="dufood"
+          USER_NAME="${PROJECT}-${ENV}-app-user"
+          
+          echo "Verificando se o usuário legado $USER_NAME existe..."
+          if aws iam get-user --user-name "$USER_NAME" >/dev/null 2>&1; then
+            echo "Usuário encontrado. Removendo attachments de policy..."
+            # Lista e remove todos os attachments do user
+            for policy_arn in $(aws iam list-attached-user-policies --user-name "$USER_NAME" --query "AttachedPolicies[].PolicyArn" --output text); do
+              aws iam detach-user-policy --user-name "$USER_NAME" --policy-arn "$policy_arn"
+            done
+            echo "Deletando usuário $USER_NAME..."
+            aws iam delete-user --user-name "$USER_NAME" || true
+          fi
+
+          # Limpeza de Log Group duplicado e Permission conflitante criados fora do Terraform
+          echo "Removendo Log Group duplicado para permitir recriação..."
+          aws logs delete-log-group --log-group-name "/aws/lambda/${PROJECT}-${ENV}-api" >/dev/null 2>&1 || true
+
+          echo "Removendo Lambda permission conflitante para permitir recriação..."
+          aws lambda remove-permission --function-name "${PROJECT}-${ENV}-api" --statement-id "AllowAPIGatewayInvoke" >/dev/null 2>&1 || true
+
       - name: 🏗️ Terraform Init
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: terraform init
 
-      - name: 🏗️ Terraform Plan
+      - name: 📋 Terraform Plan
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: |
           terraform plan \
             -var="environment=${{ env.TF_ENV }}" \
+            -var="lambda_zip_path=../../../lambda.zip" \
             -out=tfplan
 
       - name: 🚀 Terraform Apply
@@ -80,16 +192,16 @@ jobs:
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: |
           echo "api_url=$(terraform output -raw api_gateway_url)" >> $GITHUB_OUTPUT
-          echo "lambda_url=$(terraform output -raw lambda_function_url)" >> $GITHUB_OUTPUT
+          echo "lambda_name=$(terraform output -raw lambda_function_name)" >> $GITHUB_OUTPUT
 
       - name: ✅ Resumo do deploy
         run: |
-          echo "## 🚀 Deploy Docker concluído!" >> $GITHUB_STEP_SUMMARY
-          echo "A unificação do duFood agora roda via Container (ECR)." >> $GITHUB_STEP_SUMMARY
+          echo "## 🚀 Deploy concluído!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Item | Valor |" >> $GITHUB_STEP_SUMMARY
           echo "|------|-------|" >> $GITHUB_STEP_SUMMARY
           echo "| **Ambiente** | \`${{ env.TF_ENV }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| **URL Principal** | [Abrir App](${{ steps.output.outputs.api_url }}) |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Lambda URL** | ${{ steps.output.outputs.lambda_url }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| **Imagem Docker** | \`${{ needs.build.outputs.image_uri }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **API URL** | ${{ steps.output.outputs.api_url }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Lambda** | \`${{ steps.output.outputs.lambda_name }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Branch** | \`${{ github.ref_name }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Commit** | \`${{ github.sha }}\` |" >> $GITHUB_STEP_SUMMARY

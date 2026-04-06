@@ -52,8 +52,3 @@ class Settings:
             return f"us.{model_id}"
         return model_id
 
-
-def get_settings() -> Settings:
-    """Provedor de configurações para o FastAPI Depends."""
-    return Settings()
-

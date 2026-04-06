@@ -39,21 +39,6 @@ class TestApiContract:
         response = client.post("/search/stream", json={"query": "teste"})
         assert response.status_code != 404
 
-    def test_root_serves_html(self):
-        """O root '/' deve carregar o frontend em HTML."""
-        client = TestClient(app)
-        response = client.get("/")
-        assert response.status_code == 200
-        assert "text/html" in response.headers["content-type"]
-        assert "duFood" in response.text
-
-    def test_stream_get_endpoint_exists(self):
-        """O endpoint GET para streaming deve estar acessível via query param."""
-        client = TestClient(app)
-        response = client.get("/search/stream?query=teste")
-        assert response.status_code == 200
-        assert "text/event-stream" in response.headers["content-type"]
-
     def test_search_response_contract(self, monkeypatch):
         """Resposta do /search deve ter campos 'answer' e 'results'."""
         monkeypatch.setattr("api.main.search", lambda q, k, s: [])

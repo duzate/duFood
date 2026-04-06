@@ -1,28 +1,36 @@
 # ── Lambda & API Gateway Module ───────────────────────────────────────────────
 
-# ── ECR Repository para Imagem Docker ─────────────────────────────────────────
+resource "null_resource" "lambda_package" {
+  triggers = {
+    # Em produção, preferível acionar o script via CI/CD, 
+    # mas mantemos o trigger no código para facilitar o dev flow
+    code_hash         = sha1(join("", [for f in fileset("${path.module}/../../../api", "**") : filesha1("${path.module}/../../../api/${f}")]))
+    requirements_hash = filesha1("${path.module}/../../../api/requirements-lambda.txt")
+    run_sh_hash       = filesha1("${path.module}/../../../run.sh")
+  }
 
-resource "aws_ecr_repository" "this" {
-  name                 = "${var.project_name}-${var.environment}-api"
-  image_tag_mutability = "MUTABLE"
-
-  image_scanning_configuration {
-    scan_on_push = true
+  provisioner "local-exec" {
+    command = "bash ${path.module}/../../../scripts/build_lambda.sh"
   }
 }
 
 resource "aws_lambda_function" "this" {
   function_name = "${var.project_name}-${var.environment}-api"
   role          = aws_iam_role.this.arn
-  package_type  = "Zip"
-  handler       = "api.main.handler"
-  runtime       = "python3.11"
+  handler       = "run.sh"
+  runtime       = "python3.12"
+  layers        = ["arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerX86:26"]
 
   timeout     = 120
   memory_size = var.lambda_memory_size
 
-  filename         = "../../../lambda.zip"
-  source_code_hash = filebase64sha256("../../../lambda.zip")
+  filename         = var.lambda_zip_path
+  source_code_hash = base64sha256(join("", concat(
+    [for f in fileset("${path.module}/../../../api", "**") : filesha1("${path.module}/../../../api/${f}")],
+    [filesha1("${path.module}/../../../run.sh")]
+  )))
+  
+  depends_on = [null_resource.lambda_package]
 
   environment {
     variables = {
@@ -106,20 +114,19 @@ resource "aws_lambda_permission" "apigw" {
 resource "aws_lambda_function_url" "this" {
   function_name      = aws_lambda_function.this.function_name
   authorization_type = "NONE"
-  invoke_mode        = "BUFFERED"
+  invoke_mode        = "RESPONSE_STREAM"
 
   cors {
-    allow_credentials = false
+    allow_credentials = true
     allow_origins     = ["*"]
     allow_methods     = ["*"]
-    allow_headers     = ["*"]
-    expose_headers    = ["*"]
+    allow_headers     = ["content-type", "x-amz-date", "authorization", "x-amz-security-token", "x-amz-content-sha256"]
     max_age           = 86400
   }
 }
 
 resource "aws_lambda_permission" "url" {
-  statement_id           = "AllowPublicFinalV2"
+  statement_id           = "AllowFunctionUrlInvoke"
   action                 = "lambda:InvokeFunctionUrl"
   function_name          = aws_lambda_function.this.function_name
   principal              = "*"

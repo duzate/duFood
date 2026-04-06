@@ -15,37 +15,25 @@ document.addEventListener('DOMContentLoaded', () => {
         llmContainer.style.display = 'block';
         recipeGrid.innerHTML = '';
         
-        // Streaming SSE
-        const eventSource = new EventSource(`/search/stream?query=${encodeURIComponent(query)}&top_k=3`);
-        
-        let hasTokens = false;
+        // Use EventSource for SSE
+        const eventSource = new EventSource(`/search/stream?query=${encodeURIComponent(query)}`);
 
         eventSource.onmessage = (event) => {
             const data = JSON.parse(event.data);
             
             if (data.type === 'token') {
-                if (!hasTokens) {
-                    llmContent.innerText = '';
-                    hasTokens = true;
-                }
                 llmContent.innerText += data.content;
             } else if (data.type === 'recipes') {
                 renderRecipes(data.content);
             } else if (data.type === 'done') {
                 eventSource.close();
-            } else if (data.type === 'error') {
-                llmContent.innerHTML = `<div class="error">Erro: ${data.content}</div>`;
-                eventSource.close();
             }
         };
 
         eventSource.onerror = (err) => {
-            console.error("SSE Error:", err);
-            // Se falhou imediatamente (ex: Forbidden ou 404), avisar o usuário
-            if (!hasTokens) {
-                llmContent.innerHTML = `<div class="error">Falha ao conectar ao servidor. Verifique se o API Gateway ou a Function URL estão acessíveis.</div>`;
-            }
+            console.error('SSE Error:', err);
             eventSource.close();
+            llmContent.innerText += "\n[Erro na conexão com o servidor]";
         };
     });
 

@@ -52,12 +52,6 @@ variable "lambda_memory_size" {
   default     = 512
 }
 
-variable "lambda_image_uri" {
-  description = "URI da imagem Docker"
-  type        = string
-  default     = ""
-}
-
 variable "lambda_zip_path" {
   description = "Caminho do zip"
   type        = string
