@@ -22,7 +22,7 @@ resource "aws_lambda_function" "this" {
   layers        = [] 
 
   timeout     = 120
-  memory_size = var.lambda_memory_size
+  memory_size = 1024 # Aumentado para depuração e performance
 
   filename         = var.lambda_zip_path
   source_code_hash = base64sha256(join("", concat(
@@ -33,6 +33,7 @@ resource "aws_lambda_function" "this" {
 
   environment {
     variables = {
+      AWS_REGION         = var.aws_region
       S3_BUCKET          = var.s3_bucket_id
       VECTOR_BUCKET_NAME = var.vector_bucket_name
       VECTOR_INDEX_NAME  = var.vector_index_name
