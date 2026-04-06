@@ -1,3 +1,18 @@
+# ── ECR Repository ─────────────────────────────────────────────────────────────
+resource "aws_ecr_repository" "this" {
+  count = var.package_type == "Image" ? 1 : 0
+  name  = "${var.project_name}-${var.environment}-api"
+
+  image_tag_mutability = "MUTABLE"
+  force_delete         = true
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+
+  tags = { Name = "${var.project_name}-${var.environment}-ecr" }
+}
+
 # ── Lambda & API Gateway Module ───────────────────────────────────────────────
 
 resource "null_resource" "lambda_package" {
@@ -10,26 +25,34 @@ resource "null_resource" "lambda_package" {
   }
 
   provisioner "local-exec" {
-    command = "bash ${path.module}/../../../scripts/build_lambda.sh"
+    command = var.package_type == "Zip" ? "bash ${path.module}/../../../scripts/build_lambda.sh" : "echo 'Skipping zip build (Image mode)'"
   }
 }
 
 resource "aws_lambda_function" "this" {
   function_name = "${var.project_name}-${var.environment}-api"
   role          = aws_iam_role.this.arn
-  handler       = "run.sh"
-  runtime       = "python3.12"
-  layers        = ["arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerX86:26"]
-
-  timeout     = 120
-  memory_size = var.lambda_memory_size
-
-  filename         = var.lambda_zip_path
-  source_code_hash = base64sha256(join("", concat(
+  
+  # Seleção automática de empacotamento
+  package_type = var.package_type
+  image_uri    = var.package_type == "Image" ? var.image_uri : null
+  
+  # Handler e Filename só existem no modo Zip
+  handler      = var.package_type == "Zip" ? "run.sh" : null
+  filename     = var.package_type == "Zip" ? var.lambda_zip_path : null
+  source_code_hash = var.package_type == "Zip" ? base64sha256(join("", concat(
     [for f in fileset("${path.module}/../../../api", "**") : filesha1("${path.module}/../../../api/${f}")],
     [filesha1("${path.module}/../../../run.sh")]
-  )))
+  ))) : null
+
+  runtime = var.package_type == "Zip" ? "python3.12" : null
   
+  # Em modo Zip, o LWA entra via Layer. No Docker, ele é copiado no Dockerfile.
+  layers = var.package_type == "Zip" ? ["arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerX86:26"] : []
+
+  timeout     = 180
+  memory_size = var.lambda_memory_size
+
   depends_on = [null_resource.lambda_package]
 
   environment {
@@ -70,6 +93,13 @@ resource "aws_apigatewayv2_api" "this" {
     allow_methods = ["GET", "POST", "OPTIONS"]
     allow_headers = ["Content-Type", "Authorization"]
     max_age       = 3600
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.environment == "prod" ? !contains(var.cors_allowed_origins, "*") : true
+      error_message = "Em ambiente 'prod', não é permitido usar '*' nas origens do CORS."
+    }
   }
 
   tags = { Name = "${var.project_name}-${var.environment}-api-gateway" }

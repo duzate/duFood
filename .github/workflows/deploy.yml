@@ -1,5 +1,5 @@
-# Deploy — Lambda + Terraform
-name: Deploy — Lambda + Terraform
+# Deploy — Docker Lambda + Terraform
+name: Deploy — Docker Lambda + Terraform
 
 on:
   push:
@@ -12,8 +12,7 @@ concurrency:
 env:
   AWS_REGION: us-east-1
   PYTHON_VERSION: "3.12"
-  TF_VERSION: "1.7.0"
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  TF_VERSION: "1.9.0"
 
 jobs:
   # ── Job 1: CI (lint + tests) ─────────────────────────────
@@ -23,7 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: 🐍 Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -37,53 +37,16 @@ jobs:
       - name: 🧪 Tests
         run: pytest -v --tb=short
 
-  # ── Job 2: Build (zip Lambda) ────────────────────────────
-  build:
-    name: 📦 Build Lambda Package
-    needs: ci
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: 📦 Instalar dependências no pacote
-        run: |
-          pip install \
-            --target ./package \
-            --platform manylinux2014_x86_64 \
-            --only-binary=:all: \
-            fastapi uvicorn boto3 python-dotenv httpx tenacity mangum jinja2 pydantic pydantic-settings
-
-      - name: 📁 Copiar código da aplicação e scripts
-        run: |
-          cp -r api/ package/api/
-          cp run.sh package/
-
-      - name: 🗜️ Criar zip
-        run: |
-          cd package
-          chmod -R 755 .
-          zip -r ../lambda.zip . -x '*.pyc' '__pycache__/*'
-
-      - name: 📤 Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: lambda-package
-          path: lambda.zip
-          retention-days: 1
-
-  # ── Job 3: Deploy ────────────────────────────────────────
+  # ── Job 2: Deploy ────────────────────────────────────────
   deploy:
     name: 🚀 Deploy (${{ github.ref_name == 'main' && 'prod' || 'dev' }})
-    needs: build
+    needs: ci
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
     env:
       TF_ENV: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+      PROJECT: "dufood"
 
     steps:
       - uses: actions/checkout@v4
@@ -94,12 +57,6 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
-
-      - name: 📥 Download Lambda package
-        uses: actions/download-artifact@v4
-        with:
-          name: lambda-package
-          path: .
 
       - name: 🏗️ Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -113,20 +70,41 @@ jobs:
             --bucket dufood-tfstate-710857569810 \
             --region us-east-1 \
           2>&1 | grep -v "BucketAlreadyOwnedByYou" || true
-          aws s3api put-bucket-versioning \
-            --bucket dufood-tfstate-710857569810 \
-            --versioning-configuration Status=Enabled || true
 
       - name: 🏗️ Terraform Init
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: terraform init
+
+      # ── Garantir que o ECR existe antes do build ──
+      - name: 📦 Terraform Apply (ECR Repo Only)
+        working-directory: infrastructure/environments/${{ env.TF_ENV }}
+        run: |
+          terraform apply -auto-approve \
+            -target=module.api.aws_ecr_repository.this[0] \
+            -var="environment=${{ env.TF_ENV }}"
+
+      - name: 🔑 Login no Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: 🐳 Build, Tag, and Push Image
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ env.PROJECT }}-${{ env.TF_ENV }}-api
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          IMAGE_URI=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker build -t $IMAGE_URI .
+          docker push $IMAGE_URI
+          echo "image_uri=$IMAGE_URI" >> $GITHUB_OUTPUT
 
       - name: 📋 Terraform Plan
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: |
           terraform plan \
             -var="environment=${{ env.TF_ENV }}" \
-            -var="lambda_zip_path=../../../lambda.zip" \
+            -var="image_uri=${{ steps.build-image.outputs.image_uri }}" \
             -out=tfplan
 
       - name: 🚀 Terraform Apply
@@ -141,4 +119,9 @@ jobs:
 
       - name: ✅ Resumo do deploy
         run: |
-          echo "## 🚀 Deploy restaurado com sucesso!" >> $GITHUB_STEP_SUMMARY
+          echo "## 🚀 Deploy Docker Lambda concluído!" >> $GITHUB_STEP_SUMMARY
+          echo "| Item | Valor |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| **Ambiente** | \`${{ env.TF_ENV }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Image URI** | \`${{ steps.build-image.outputs.image_uri }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| **API URL** | ${{ steps.output.outputs.api_url }} |" >> $GITHUB_STEP_SUMMARY

@@ -70,9 +70,26 @@ variable "lambda_memory_size" {
 }
 
 variable "lambda_zip_path" {
-  description = "Caminho do zip com o código da aplicação"
+  description = "Caminho do zip com o código da aplicação (se package_type for 'Zip')"
   type        = string
   default     = "../../lambda.zip"
+}
+
+variable "package_type" {
+  description = "Tipo do pacote da Lambda: 'Zip' ou 'Image'"
+  type        = string
+  default     = "Zip"
+
+  validation {
+    condition     = contains(["Zip", "Image"], var.package_type)
+    error_message = "Package type deve ser 'Zip' ou 'Image'."
+  }
+}
+
+variable "image_uri" {
+  description = "URI da imagem ECR (se package_type for 'Image')"
+  type        = string
+  default     = null
 }
 
 variable "llm_max_tokens" {
@@ -91,9 +108,4 @@ variable "cors_allowed_origins" {
   description = "Origens permitidas no CORS. Não usar '*' em prod."
   type        = list(string)
   default     = ["*"]
-
-  validation {
-    condition     = var.environment == "prod" ? !contains(var.cors_allowed_origins, "*") : true
-    error_message = "Em ambiente 'prod', não é permitido usar '*' nas origens do CORS."
-  }
 }

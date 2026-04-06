@@ -58,6 +58,12 @@ variable "lambda_zip_path" {
   default     = "../../../lambda.zip"
 }
 
+variable "image_uri" {
+  description = "URI da imagem ECR"
+  type        = string
+  default     = null
+}
+
 variable "llm_max_tokens" {
   description = "Máximo de tokens LLM"
   type        = number
