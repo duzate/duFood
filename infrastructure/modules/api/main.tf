@@ -17,7 +17,7 @@ resource "null_resource" "lambda_package" {
 resource "aws_lambda_function" "this" {
   function_name = "${var.project_name}-${var.environment}-api"
   role          = aws_iam_role.this.arn
-  handler       = "api.main.handler"
+  handler       = "main.handler"
   runtime       = "python3.12"
   layers        = [] 
 

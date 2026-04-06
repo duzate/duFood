@@ -24,18 +24,19 @@ from api.rag_pipeline import generate_answer, generate_answer_stream, search
 
 app = FastAPI(title="Assistente de Receitas RAG")
 
-# Suporte a arquivos estáticos e templates (Frontend unificado)
+# ── Configuração de Diretórios (Nativo Cloud) ──────────────────────────────────
+# BASE_DIR detecta se estamos na Lambda (/var/task) ou local
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 TEMPLATES_DIR = BASE_DIR / "templates"
 
-# Garantir que os diretórios existam para evitar crash do FastAPI no boot
-if not STATIC_DIR.exists():
-    print(f"!!! WARNING: {STATIC_DIR} not found. Creating empty.")
-    STATIC_DIR.mkdir(parents=True, exist_ok=True)
+# Log de depuração no CloudWatch
+print(f"!!! APP BOOTING - BASE_DIR: {BASE_DIR}")
 
+# Garantir que os diretórios existam
+if not STATIC_DIR.exists():
+    STATIC_DIR.mkdir(parents=True, exist_ok=True)
 if not TEMPLATES_DIR.exists():
-    print(f"!!! WARNING: {TEMPLATES_DIR} not found. Creating empty.")
     TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

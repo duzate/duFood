@@ -79,10 +79,12 @@ jobs:
               --only-binary=:all: \
               -r requirements-lambda.txt
 
-      - name: 📁 Copiar código da aplicação e run.sh
+      - name: 📁 Copiar código da aplicação
         run: |
-          cp -r api/ package/api/
-          cp run.sh package/
+          # Garantimos que a pasta api/ inteira vai para o pacote
+          cp -r api/ package/
+          # Copiamos o main.py também para a raiz do pacote para ser o handler principal (redundância)
+          cp api/main.py package/
 
       - name: 🗜️ Criar zip
         run: |
