@@ -81,10 +81,8 @@ jobs:
 
       - name: 📁 Copiar código da aplicação
         run: |
-          # Garantimos que a pasta api/ inteira vai para o pacote
-          cp -r api/ package/
-          # Copiamos o main.py também para a raiz do pacote para ser o handler principal (redundância)
-          cp api/main.py package/
+          # IMPORTANTE: manter api/ como subpasta para que 'from api.xxx import' funcione
+          cp -r api package/api
 
       - name: 🗜️ Criar zip
         run: |
