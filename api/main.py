@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 
+from pathlib import Path
+
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -21,8 +23,6 @@ from api.config import Settings, get_settings
 from api.rag_pipeline import generate_answer, generate_answer_stream, search
 
 app = FastAPI(title="Assistente de Receitas RAG")
-
-from pathlib import Path
 
 # Suporte a arquivos estáticos e templates (Frontend unificado)
 BASE_DIR = Path(__file__).resolve().parent
