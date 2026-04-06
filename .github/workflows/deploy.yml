@@ -75,13 +75,13 @@ jobs:
             --target ./package \
             --platform manylinux2014_x86_64 \
             --only-binary=:all: \
-            boto3 uvicorn httpx tenacity
+            boto3 uvicorn httpx tenacity pydantic
 
       - name: 📦 Instalar dependências pure-Python
         run: |
           pip install \
             --target ./package \
-            fastapi mangum jinja2 python-dotenv pydantic
+            fastapi mangum jinja2 python-dotenv
 
       - name: 📁 Copiar código da aplicação
         run: |
