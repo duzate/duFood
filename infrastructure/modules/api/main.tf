@@ -11,20 +11,6 @@ resource "aws_ecr_repository" "this" {
   }
 }
 
-resource "null_resource" "lambda_package" {
-  triggers = {
-    # Em produção, preferível acionar o script via CI/CD, 
-    # mas mantemos o trigger no código para facilitar o dev flow
-    code_hash         = sha1(join("", [for f in fileset("${path.module}/../../../api", "**") : filesha1("${path.module}/../../../api/${f}")]))
-    requirements_hash = filesha1("${path.module}/../../../api/requirements-lambda.txt")
-    run_sh_hash       = filesha1("${path.module}/../../../run.sh")
-  }
-
-  provisioner "local-exec" {
-    command = "bash ${path.module}/../../../scripts/build_lambda.sh"
-  }
-}
-
 resource "aws_lambda_function" "this" {
   function_name = "${var.project_name}-${var.environment}-api"
   role          = aws_iam_role.this.arn
@@ -33,8 +19,6 @@ resource "aws_lambda_function" "this" {
 
   timeout     = 120
   memory_size = var.lambda_memory_size
-
-  depends_on = [null_resource.lambda_package]
 
   environment {
     variables = {
