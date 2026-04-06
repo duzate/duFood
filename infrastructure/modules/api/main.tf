@@ -33,7 +33,7 @@ resource "aws_lambda_function" "this" {
 
   environment {
     variables = {
-      AWS_REGION         = var.aws_region
+      CUSTOM_AWS_REGION  = var.aws_region
       S3_BUCKET          = var.s3_bucket_id
       VECTOR_BUCKET_NAME = var.vector_bucket_name
       VECTOR_INDEX_NAME  = var.vector_index_name
