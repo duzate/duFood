@@ -121,7 +121,7 @@ resource "aws_lambda_function_url" "this" {
     allow_origins     = ["*"]
     allow_methods     = ["*"]
     allow_headers     = ["*"]
-    exposed_headers   = ["*"]
+    expose_headers    = ["*"]
     max_age           = 86400
   }
 }
