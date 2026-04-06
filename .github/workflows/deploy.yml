@@ -91,6 +91,8 @@ jobs:
       - name: 🗜️ Criar zip
         run: |
           cd package
+          # Garantir permissões de leitura (corrige erros de importação na Lambda)
+          chmod -R 755 .
           zip -r ../lambda.zip . -x '*.pyc' '__pycache__/*'
 
       - name: 📤 Upload artifact
