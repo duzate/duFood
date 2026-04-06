@@ -1,5 +1,16 @@
 # ── Lambda & API Gateway Module ───────────────────────────────────────────────
 
+# ── ECR Repository para Imagem Docker ─────────────────────────────────────────
+
+resource "aws_ecr_repository" "this" {
+  name                 = "${var.project_name}-${var.environment}-api"
+  image_tag_mutability = "MUTABLE"
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
 resource "null_resource" "lambda_package" {
   triggers = {
     # Em produção, preferível acionar o script via CI/CD, 
@@ -17,23 +28,16 @@ resource "null_resource" "lambda_package" {
 resource "aws_lambda_function" "this" {
   function_name = "${var.project_name}-${var.environment}-api"
   role          = aws_iam_role.this.arn
-  handler       = "api.main.handler"
-  runtime       = "python3.12"
-  layers        = [] 
+  package_type  = "Image"
+  image_uri     = var.lambda_image_uri
 
   timeout     = 120
-  memory_size = 1024 # Aumentado para depuração e performance
+  memory_size = var.lambda_memory_size
 
-  filename         = var.lambda_zip_path
-  source_code_hash = base64sha256(join("", concat(
-    [for f in fileset("${path.module}/../../../api", "**") : filesha1("${path.module}/../../../api/${f}")],
-  )))
-  
   depends_on = [null_resource.lambda_package]
 
   environment {
     variables = {
-      CUSTOM_AWS_REGION  = var.aws_region
       S3_BUCKET          = var.s3_bucket_id
       VECTOR_BUCKET_NAME = var.vector_bucket_name
       VECTOR_INDEX_NAME  = var.vector_index_name
@@ -43,6 +47,9 @@ resource "aws_lambda_function" "this" {
       OUTPUT_DIMENSION   = tostring(var.vector_dimension)
       TOP_K_DEFAULT      = tostring(var.top_k_default)
       MAX_ROWS           = "1000"
+      AWS_LAMBDA_EXEC_WRAPPER = "/opt/bootstrap"
+      AWS_LWA_INVOKE_MODE     = "response_stream"
+      PORT                    = "8000"
     }
   }
 
@@ -111,7 +118,7 @@ resource "aws_lambda_permission" "apigw" {
 resource "aws_lambda_function_url" "this" {
   function_name      = aws_lambda_function.this.function_name
   authorization_type = "NONE"
-  invoke_mode        = "RESPONSE_STREAM"
+  invoke_mode        = "BUFFERED"
 
   cors {
     allow_credentials = false

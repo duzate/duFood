@@ -69,30 +69,22 @@ jobs:
       # CONCEITO (Lambda Package):
       #   O zip deve conter o código da aplicação + dependências.
       #   Instalamos as deps em um diretório temporário e criamos o zip.
-      - name: 📦 Instalar dependências binárias (compiladas para Amazon Linux)
+      - name: 📦 Instalar dependências no pacote
         run: |
           pip install \
             --target ./package \
             --platform manylinux2014_x86_64 \
             --only-binary=:all: \
-            boto3 uvicorn httpx tenacity pydantic pydantic-settings
+            fastapi uvicorn boto3 python-dotenv httpx tenacity mangum jinja2 pydantic
 
-      - name: 📦 Instalar dependências pure-Python
+      - name: 📁 Copiar código da aplicação e run.sh
         run: |
-          pip install \
-            --target ./package \
-            fastapi mangum jinja2 python-dotenv
-
-      - name: 📁 Copiar código da aplicação
-        run: |
-          # IMPORTANTE: manter api/ como subpasta para que 'from api.xxx import' funcione
-          cp -r api package/api
+          cp -r api/ package/api/
+          cp run.sh package/
 
       - name: 🗜️ Criar zip
         run: |
           cd package
-          # Garantir permissões de leitura (corrige erros de importação na Lambda)
-          chmod -R 755 .
           zip -r ../lambda.zip . -x '*.pyc' '__pycache__/*'
 
       - name: 📤 Upload artifact

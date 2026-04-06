@@ -20,7 +20,7 @@ class Settings:
 
     def __post_init__(self):
         # Carrega do ambiente se não foi passado via construtor
-        self.aws_region = self.aws_region or os.getenv("CUSTOM_AWS_REGION", os.getenv("AWS_REGION", ""))
+        self.aws_region = self.aws_region or os.getenv("AWS_REGION", "")
         self.s3_bucket = self.s3_bucket or os.getenv("S3_BUCKET", "")
         self.vector_bucket_name = self.vector_bucket_name or os.getenv("VECTOR_BUCKET_NAME", "")
         self.vector_index_name = self.vector_index_name or os.getenv("VECTOR_INDEX_NAME", "")
@@ -55,12 +55,5 @@ class Settings:
 
 def get_settings() -> Settings:
     """Provedor de configurações para o FastAPI Depends."""
-    try:
-        return Settings()
-    except Exception as e:
-        # Log detalhado no CloudWatch para debugar o erro 500
-        print(f"!!! CRITICAL ERROR AT BOOT: {str(e)}")
-        import os
-        print(f"!!! ENV VARS: {list(os.environ.keys())}")
-        raise
+    return Settings()
 

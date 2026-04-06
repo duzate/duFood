@@ -65,7 +65,7 @@ module "api" {
   bedrock_embedding_model_id = var.bedrock_embedding_model_id
   bedrock_llm_model_id       = var.bedrock_llm_model_id
   lambda_memory_size         = var.lambda_memory_size
-  lambda_zip_path            = var.lambda_zip_path
+  lambda_image_uri           = var.lambda_image_uri
   llm_max_tokens             = var.llm_max_tokens
   top_k_default              = var.top_k_default
   cors_allowed_origins       = ["*"]

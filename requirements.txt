@@ -10,4 +10,3 @@ numpy
 mangum
 ruff
 jinja2
-pydantic-settings

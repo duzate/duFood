@@ -11,31 +11,31 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-# from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-# from fastapi.staticfiles import StaticFiles
-# from fastapi.templating import Jinja2Templates
-from mangum import Mangum
-# from pydantic import BaseModel, Field
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
 
-# Imports adiados (dentro das funções) para evitar falha no boot
-# from api.config import Settings, get_settings
-# from api.rag_pipeline import generate_answer, generate_answer_stream, search
+from api.config import Settings, get_settings
+from api.rag_pipeline import generate_answer, generate_answer_stream, search
 
 app = FastAPI(title="Assistente de Receitas RAG")
 
-# Comentado temporariamente para isolar erro 500
-# STATIC_DIR = BASE_DIR / "static"
-# TEMPLATES_DIR = BASE_DIR / "templates"
-# app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-# templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+# Suporte a arquivos estáticos e templates (Frontend unificado)
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = str(BASE_DIR / "static")
+TEMPLATES_DIR = str(BASE_DIR / "templates")
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+templates = Jinja2Templates(directory=TEMPLATES_DIR)
 
 
 @app.get("/health")
 def health():
-    """Endpoint de saúde para o LWA/Mangum."""
-    return {"status": "ok", "diagnostics": "minimal_boot"}
+    """Endpoint de saúde para o LWA."""
+    return {"status": "ok", "app": "duFood"}
 
 
 @app.get("/debug")
@@ -63,11 +63,8 @@ async def root(request: Request):
 
 
 @app.get("/search/stream")
-async def search_stream_get(query: str, top_k: int = 3):
+async def search_stream_get(query: str, top_k: int = 3, settings: Settings = Depends(get_settings)):
     """Wrapper GET para o streaming no formato SSE esperado pelo frontend JS."""
-    from api.config import get_settings
-    from api.rag_pipeline import generate_answer_stream, search
-    settings = get_settings()
     def sse_generator():
         try:
             results = search(query, top_k, settings)
@@ -112,8 +109,6 @@ class SearchRequest(BaseModel):
 
 @app.post("/search")
 def post_search(payload: SearchRequest):
-    from api.config import get_settings
-    from api.rag_pipeline import generate_answer, search
     settings = get_settings()
     top_k = payload.top_k or settings.top_k_default
     results = search(payload.query, top_k, settings)
@@ -123,8 +118,6 @@ def post_search(payload: SearchRequest):
 
 @app.post("/retrieve")
 def post_retrieve(payload: SearchRequest):
-    from api.config import get_settings
-    from api.rag_pipeline import search
     settings = get_settings()
     top_k = payload.top_k or settings.top_k_default
     results = search(payload.query, top_k, settings)
@@ -133,8 +126,6 @@ def post_retrieve(payload: SearchRequest):
 
 @app.post("/search/stream")
 def post_search_stream(payload: SearchRequest):
-    from api.config import get_settings
-    from api.rag_pipeline import generate_answer_stream, search
     settings = get_settings()
     top_k = payload.top_k or settings.top_k_default
 
@@ -162,8 +153,3 @@ def post_search_stream(payload: SearchRequest):
             "Content-Type": "text/event-stream",
         },
     )
-
-
-# Adaptador para AWS Lambda (Nativo)
-# O Mangum permite que o FastAPI entenda os eventos do API Gateway e Function URL
-handler = Mangum(app, lifespan="off")

@@ -63,6 +63,12 @@ variable "bedrock_llm_model_id" {
   default     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 }
 
+variable "lambda_image_uri" {
+  description = "URI da Imagem Docker no ECR"
+  type        = string
+  default     = ""
+}
+
 variable "lambda_memory_size" {
   description = "Memória da Lambda em MB"
   type        = number
