@@ -72,3 +72,6 @@ module "api" {
   top_k_default              = var.top_k_default
   cors_allowed_origins       = ["*"]
 }
+
+# (Import ECR foi movido para o pipeline CI/CD via 'terraform import' 
+# para suportar flexibilidade entre ambientes Zip/Image).

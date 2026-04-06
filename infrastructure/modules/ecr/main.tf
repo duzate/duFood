@@ -18,13 +18,6 @@ resource "aws_ecr_repository" "this" {
   tags = { Name = "${var.repository_name}-ecr" }
 }
 
-# ── Import para sincronizar o repositório criado pelo CLI (Bootstrap) ────────
-# O Import block garante que o Terraform assuma o controle do recurso em vez de tentar recriá-lo.
-import {
-  to = aws_ecr_repository.this
-  id = var.repository_name
-}
-
 output "repository_url" {
   value = aws_ecr_repository.this.repository_url
 }

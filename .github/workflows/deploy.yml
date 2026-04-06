@@ -75,12 +75,20 @@ jobs:
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: terraform init
 
-      # ── Garantir que o ECR existe antes do build ──
-      # Usamos o CLI em vez de 'terraform apply -target' para evitar erros de 'moved' resources.
-      - name: 📦 Ensure ECR Repository exists
+      # ── Garantir que o ECR existe e está sincronizado com o Terraform ──
+      - name: 📦 Ensure ECR Repository exists & synced
         run: |
-          aws ecr create-repository --repository-name ${{ env.PROJECT }}-${{ env.TF_ENV }}-api --region ${{ env.AWS_REGION }} || \
-          echo "ECR Repository already exists."
+          # 1. Cria o repositório se não existir (idempotente)
+          aws ecr create-repository --repository-name ${{ env.PROJECT }}-${{ env.TF_ENV }}-api --region ${{ env.AWS_REGION }} || true
+          
+          # 2. Importa o recurso para o state do Terraform (apenas no modo Image)
+          # Se já estiver no state, o comando irá falhar e ignoramos (|| true)
+          cd infrastructure/environments/${{ env.TF_ENV }}
+          terraform import \
+            -var="environment=${{ env.TF_ENV }}" \
+            -var="image_uri=PLACEHOLDER" \
+            "module.api.module.ecr[0].aws_ecr_repository.this" \
+            "${{ env.PROJECT }}-${{ env.TF_ENV }}-api" || echo "Recurso já no state ou em modo Zip."
 
       - name: 🔑 Login no Amazon ECR
         id: login-ecr
