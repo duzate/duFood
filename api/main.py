@@ -25,29 +25,17 @@ from pydantic import BaseModel, Field
 
 app = FastAPI(title="Assistente de Receitas RAG")
 
-# ── Configuração de Diretórios (Nativo Cloud) ──────────────────────────────────
-# BASE_DIR detecta se estamos na Lambda (/var/task) ou local
-BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = BASE_DIR / "static"
-TEMPLATES_DIR = BASE_DIR / "templates"
-
-# Log de depuração no CloudWatch
-print(f"!!! APP BOOTING - BASE_DIR: {BASE_DIR}")
-
-# Garantir que os diretórios existam
-if not STATIC_DIR.exists():
-    STATIC_DIR.mkdir(parents=True, exist_ok=True)
-if not TEMPLATES_DIR.exists():
-    TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
-
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+# Comentado temporariamente para isolar erro 500
+# STATIC_DIR = BASE_DIR / "static"
+# TEMPLATES_DIR = BASE_DIR / "templates"
+# app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+# templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
 @app.get("/health")
 def health():
-    """Endpoint de saúde para o LWA."""
-    return {"status": "ok", "app": "duFood"}
+    """Endpoint de saúde para o LWA/Mangum."""
+    return {"status": "ok", "diagnostics": "minimal_boot"}
 
 
 @app.get("/debug")
