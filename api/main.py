@@ -154,3 +154,8 @@ def post_search_stream(payload: SearchRequest):
             "Content-Type": "text/event-stream",
         },
     )
+
+
+# Adaptador para AWS Lambda (Nativo)
+# O Mangum permite que o FastAPI entenda os eventos do API Gateway e Function URL
+handler = Mangum(app, lifespan="off")
