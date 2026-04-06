@@ -22,9 +22,39 @@ from api.rag_pipeline import generate_answer, generate_answer_stream, search
 
 app = FastAPI(title="Assistente de Receitas RAG")
 
+from pathlib import Path
+
 # Suporte a arquivos estáticos e templates (Frontend unificado)
-app.mount("/static", StaticFiles(directory="api/static"), name="static")
-templates = Jinja2Templates(directory="api/templates")
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = str(BASE_DIR / "static")
+TEMPLATES_DIR = str(BASE_DIR / "templates")
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+
+@app.get("/health")
+def health():
+    """Endpoint de saúde para o LWA."""
+    return {"status": "ok", "app": "duFood"}
+
+
+@app.get("/debug")
+def debug():
+    """Endpoint para listar arquivos e ajudar a depurar o 500."""
+    import os
+    try:
+        content = os.listdir(".")
+        api_content = os.listdir("api") if os.path.exists("api") else []
+        return {
+            "cwd": os.getcwd(),
+            "root_content": content,
+            "api_content": api_content,
+            "templates_dir": TEMPLATES_DIR,
+            "exists": os.path.exists(TEMPLATES_DIR)
+        }
+    except Exception as e:
+        return {"error": str(e)}
 
 
 @app.get("/")
