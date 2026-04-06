@@ -8,9 +8,9 @@ Endpoints:
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import logging
-from functools import lru_cache
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import FastAPI, Request
