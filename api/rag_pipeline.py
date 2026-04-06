@@ -117,22 +117,17 @@ def search(query: str, top_k: int, settings: Settings) -> List[dict]:
     output = []
     for item in query_result.get("vectors", []):
         md = item.get("metadata", {})
-        key = item.get("key", "")
         if not md:
             continue
-        distance = float(item.get("distance", 1.0))
-        similarity = _distance_to_similarity(distance)
         output.append(
             {
-                "title": md.get("title", "") or f"Receita #{key}",
+                "title": md.get("title", "") or f"Receita #{item.get('key', '')}",
                 "ingredients": md.get("ingredients", ""),
                 "instructions": md.get("instructions", ""),
                 "image_s3_url": md.get("image_s3_url", ""),
-                "similarity": similarity,
+                "similarity": _distance_to_similarity(float(item.get("distance", 1.0))),
             }
         )
-        if len(output) >= requested_top_k:
-            break
     return output
 
 
@@ -146,22 +141,9 @@ _SYSTEM_PROMPT = (
 )
 
 
-def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
-    """Gera resposta da LLM usando o contexto das receitas recuperadas.
-
-    CONCEITO: Esta é a etapa G (Generation) do RAG — o contexto recuperado
-    é injetado no prompt para que a LLM responda de forma fundamentada.
-
-    CONCEITO (System Prompt Claude v3+):
-        O Claude 3+ define instrução global via chave 'system' separada das
-        mensagens, garantindo que o assistente mantenha seu papel durante toda
-        a conversa, sem confundir diretrizes com perguntas do usuário.
-    """
-    if not results:
-        return "Não encontrei receitas relevantes para essa busca."
-
-    bedrock = _bedrock_client(settings.aws_region)
-    body = {
+def _get_anthropic_body(query: str, results: List[dict], settings: Settings) -> dict:
+    """Helper para construir o corpo da requisição para o Claude v3+ no Bedrock."""
+    return {
         "anthropic_version": "bedrock-2023-05-31",
         "max_tokens": settings.llm_max_tokens,
         "temperature": 0.2,
@@ -173,6 +155,16 @@ def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
             }
         ],
     }
+
+
+def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
+    """Gera resposta da LLM usando o contexto das receitas recuperadas."""
+    if not results:
+        return "Não encontrei receitas relevantes para essa busca."
+
+    bedrock = _bedrock_client(settings.aws_region)
+    body = _get_anthropic_body(query, results, settings)
+    
     response = bedrock.invoke_model(
         modelId=settings.llm_model_id,
         accept="application/json",
@@ -181,9 +173,7 @@ def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
     )
     payload = json.loads(response["body"].read())
     content = payload.get("content", [])
-    if not content:
-        return ""
-    return str(content[0].get("text", "")).strip()
+    return str(content[0].get("text", "")).strip() if content else ""
 
 
 def _build_user_message(query: str, results: List[dict]) -> str:
@@ -238,18 +228,7 @@ def generate_answer_stream(query: str, results: List[dict], settings: Settings) 
         return
 
     bedrock = _bedrock_client(settings.aws_region)
-    body = {
-        "anthropic_version": "bedrock-2023-05-31",
-        "max_tokens": settings.llm_max_tokens,
-        "temperature": 0.2,
-        "system": _SYSTEM_PROMPT,
-        "messages": [
-            {
-                "role": "user",
-                "content": [{"type": "text", "text": _build_user_message(query, results)}],
-            }
-        ],
-    }
+    body = _get_anthropic_body(query, results, settings)
     response = bedrock.invoke_model_with_response_stream(
         modelId=settings.llm_model_id,
         accept="application/json",

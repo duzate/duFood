@@ -8,6 +8,7 @@ Endpoints:
 
 from __future__ import annotations
 
+import logging
 import json
 from functools import lru_cache
 
@@ -20,6 +21,8 @@ from pydantic import BaseModel, Field
 
 from api.config import Settings
 from api.rag_pipeline import generate_answer, generate_answer_stream, search
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Assistente de Receitas RAG")
 
@@ -35,12 +38,9 @@ async def root(request: Request):
 
 
 @app.get("/search/stream")
-async def search_stream_get(query: str, top_k: int = 3):
+async def search_stream_get(query: str, top_k: int | None = None):
     """Wrapper GET para o streaming (compatível com EventSource do browser)."""
-    return StreamingResponse(
-        generate_answer_stream(query, top_k),
-        media_type="text/event-stream"
-    )
+    return post_search_stream(SearchRequest(query=query, top_k=top_k))
 
 @app.exception_handler(BotoCoreError)
 @app.exception_handler(ClientError)
@@ -72,10 +72,14 @@ class SearchRequest(BaseModel):
     top_k: int | None = Field(default=None, ge=1, le=10)
 
 
+def _get_top_k(payload: SearchRequest, settings: Settings) -> int:
+    return payload.top_k or settings.top_k_default
+
+
 @app.post("/search")
 def post_search(payload: SearchRequest):
     settings = get_settings()
-    top_k = payload.top_k or settings.top_k_default
+    top_k = _get_top_k(payload, settings)
     results = search(payload.query, top_k, settings)
     answer = generate_answer(payload.query, results, settings)
     return {"answer": answer, "results": results}
@@ -84,7 +88,7 @@ def post_search(payload: SearchRequest):
 @app.post("/retrieve")
 def post_retrieve(payload: SearchRequest):
     settings = get_settings()
-    top_k = payload.top_k or settings.top_k_default
+    top_k = _get_top_k(payload, settings)
     results = search(payload.query, top_k, settings)
     return {"results": results}
 
@@ -92,20 +96,19 @@ def post_retrieve(payload: SearchRequest):
 @app.post("/search/stream")
 def post_search_stream(payload: SearchRequest):
     settings = get_settings()
-    top_k = payload.top_k or settings.top_k_default
+    top_k = _get_top_k(payload, settings)
 
     def event_stream():
         try:
             results = search(payload.query, top_k, settings)
-            yield f"event: results\ndata: {json.dumps(results, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'recipes', 'content': results}, ensure_ascii=False)}\n\n"
 
             for chunk in generate_answer_stream(payload.query, results, settings):
-                yield f"event: token\ndata: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+                yield f"data: {json.dumps({'type': 'token', 'content': chunk}, ensure_ascii=False)}\n\n"
 
-            yield "event: done\ndata: [DONE]\n\n"
-        except (BotoCoreError, ClientError) as e:
-            yield f"event: error\ndata: {json.dumps({'detail': f'Erro AWS: {str(e)}'}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
         except Exception as e:
+            logger.error(f"Erro em streaming: {str(e)}")
             yield f"event: error\ndata: {json.dumps({'detail': str(e)}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
@@ -115,6 +118,5 @@ def post_search_stream(payload: SearchRequest):
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
-            "Content-Type": "text/event-stream",
         },
     )
