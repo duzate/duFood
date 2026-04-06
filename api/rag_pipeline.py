@@ -164,7 +164,7 @@ def generate_answer(query: str, results: List[dict], settings: Settings) -> str:
 
     bedrock = _bedrock_client(settings.aws_region)
     body = _get_anthropic_body(query, results, settings)
-    
+
     response = bedrock.invoke_model(
         modelId=settings.llm_model_id,
         accept="application/json",

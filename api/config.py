@@ -13,7 +13,7 @@ class Settings:
     vector_index_name: str = os.getenv("VECTOR_INDEX_NAME", "")
     bedrock_model_id: str = os.getenv("BEDROCK_MODEL_ID", "")
     llm_model_id: str = os.getenv("LLM_MODEL_ID", "")
-    
+
     llm_max_tokens: int = int(os.getenv("LLM_MAX_TOKENS", "1024"))
     output_dimension: int = int(os.getenv("OUTPUT_DIMENSION", "1024"))
     top_k_default: int = int(os.getenv("TOP_K_DEFAULT", "3"))
