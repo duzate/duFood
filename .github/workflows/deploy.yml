@@ -57,9 +57,10 @@ jobs:
             --only-binary=:all: \
             fastapi uvicorn boto3 python-dotenv httpx tenacity mangum jinja2 pydantic pydantic-settings
 
-      - name: 📁 Copiar código da aplicação
+      - name: 📁 Copiar código da aplicação e scripts
         run: |
           cp -r api/ package/api/
+          cp run.sh package/
 
       - name: 🗜️ Criar zip
         run: |
