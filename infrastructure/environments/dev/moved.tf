@@ -94,3 +94,9 @@ moved {
   from = aws_lambda_function_url.api
   to   = module.api.aws_lambda_function_url.this
 }
+
+# ECR Migration
+moved {
+  from = module.api.aws_ecr_repository.this
+  to   = module.api.module.ecr[0].aws_ecr_repository.this
+}
