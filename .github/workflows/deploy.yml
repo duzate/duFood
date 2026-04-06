@@ -12,36 +12,28 @@ env:
   PROJECT: dufood
 
 jobs:
-  # ── Job 1: CI & Build Docker ──────────────────────────────────────────
+  # ── Job 1: Build Zip via Docker (Garantia de Compatibilidade e Custo Zero) ──
   build:
-    name: 🏗️ CI & Docker Build
+    name: 🏗️ Docker-to-Zip Build
     runs-on: ubuntu-latest
-    outputs:
-      image_uri: ${{ steps.build-image.outputs.image }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: 🔑 Configurar credenciais AWS
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: 🔐 Login no Amazon ECR
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: 🐳 Build, Tag e Push para ECR
-        id: build-image
-        env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: dufood-dev-api
-          IMAGE_TAG: ${{ github.sha }}
+      - name: 🐳 Build Lambda Package inside Docker
         run: |
-          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
-          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
-          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
+          # Criamos um container temporário para instalar as deps no Amazon Linux 2023
+          docker build -t lambda-builder -f Dockerfile.build .
+          # Extraímos o zip resultante do container
+          docker run --name builder lambda-builder
+          docker cp builder:/var/task/lambda.zip ./lambda.zip
+          docker rm builder
+
+      - name: 📤 Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lambda-package
+          path: lambda.zip
+          retention-days: 1
 
   # ── Job 2: Deploy Infrastructure ─────────────────────────────────────
   deploy:
@@ -72,12 +64,11 @@ jobs:
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: terraform init
 
-      - name: 📋 Terraform Plan
+      - name: 🏗️ Terraform Plan
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: |
           terraform plan \
             -var="environment=${{ env.TF_ENV }}" \
-            -var="lambda_image_uri=${{ needs.build.outputs.image_uri }}" \
             -out=tfplan
 
       - name: 🚀 Terraform Apply

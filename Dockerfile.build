@@ -1,0 +1,24 @@
+# Builder para gerar o Zip perfeito para Lambda
+FROM public.ecr.aws/lambda/python:3.12
+
+# Instalar o utilitário zip
+RUN microdnf install -y zip
+
+# Definir o diretório de trabalho
+WORKDIR /var/task
+
+# Copiar requisitos e instalar deps
+COPY requirements.txt .
+RUN pip install --no-cache-dir -t . -r requirements.txt
+
+# Copiar código da aplicação
+COPY api/ ./api/
+
+# Ajustar permissões para evitar erro 500 (Crucial para o Zip)
+RUN chmod -R 755 .
+
+# Criar o Zip final
+RUN zip -r lambda.zip . -x '*.pyc' '__pycache__/*'
+
+# Comando padrão para manter o container vivo enquanto copiamos o arquivo
+CMD ["ls", "/var/task/lambda.zip"]

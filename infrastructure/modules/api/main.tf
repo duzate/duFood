@@ -14,11 +14,15 @@ resource "aws_ecr_repository" "this" {
 resource "aws_lambda_function" "this" {
   function_name = "${var.project_name}-${var.environment}-api"
   role          = aws_iam_role.this.arn
-  package_type  = "Image"
-  image_uri     = var.lambda_image_uri
+  package_type  = "Zip"
+  handler       = "api.main.handler"
+  runtime       = "python3.12"
 
   timeout     = 120
   memory_size = var.lambda_memory_size
+
+  filename         = "../../../lambda.zip"
+  source_code_hash = filebase64sha256("../../../lambda.zip")
 
   environment {
     variables = {
