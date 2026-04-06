@@ -26,11 +26,20 @@ app = FastAPI(title="Assistente de Receitas RAG")
 
 # Suporte a arquivos estáticos e templates (Frontend unificado)
 BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = str(BASE_DIR / "static")
-TEMPLATES_DIR = str(BASE_DIR / "templates")
+STATIC_DIR = BASE_DIR / "static"
+TEMPLATES_DIR = BASE_DIR / "templates"
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-templates = Jinja2Templates(directory=TEMPLATES_DIR)
+# Garantir que os diretórios existam para evitar crash do FastAPI no boot
+if not STATIC_DIR.exists():
+    print(f"!!! WARNING: {STATIC_DIR} not found. Creating empty.")
+    STATIC_DIR.mkdir(parents=True, exist_ok=True)
+
+if not TEMPLATES_DIR.exists():
+    print(f"!!! WARNING: {TEMPLATES_DIR} not found. Creating empty.")
+    TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
+
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
 @app.get("/health")
