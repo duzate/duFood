@@ -16,7 +16,7 @@ resource "aws_lambda_function" "this" {
   role          = aws_iam_role.this.arn
   package_type  = "Zip"
   handler       = "api.main.handler"
-  runtime       = "python3.12"
+  runtime       = "python3.11"
 
   timeout     = 120
   memory_size = var.lambda_memory_size
