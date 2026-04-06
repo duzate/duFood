@@ -11,13 +11,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from botocore.exceptions import BotoCoreError, ClientError
+# from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
+# from fastapi.staticfiles import StaticFiles
+# from fastapi.templating import Jinja2Templates
 from mangum import Mangum
-from pydantic import BaseModel, Field
+# from pydantic import BaseModel, Field
 
 # Imports adiados (dentro das funções) para evitar falha no boot
 # from api.config import Settings, get_settings
