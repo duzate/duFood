@@ -69,13 +69,15 @@ jobs:
       # CONCEITO (Lambda Package):
       #   O zip deve conter o código da aplicação + dependências.
       #   Instalamos as deps em um diretório temporário e criamos o zip.
-      - name: 📦 Instalar dependências no pacote
+      - name: 📦 Instalar dependências no pacote (via requirements.txt)
         run: |
-          pip install \
-            --target ./package \
-            --platform manylinux2014_x86_64 \
-            --only-binary=:all: \
-            fastapi uvicorn boto3 python-dotenv httpx tenacity mangum jinja2 pydantic
+            # Removemos libs de dev do requirements para o zip da Lambda
+            grep -vE "ruff|pytest" requirements.txt > requirements-lambda.txt
+            pip install \
+              --target ./package \
+              --platform manylinux2014_x86_64 \
+              --only-binary=:all: \
+              -r requirements-lambda.txt
 
       - name: 📁 Copiar código da aplicação e run.sh
         run: |
