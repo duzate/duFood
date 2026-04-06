@@ -17,9 +17,9 @@ resource "null_resource" "lambda_package" {
 resource "aws_lambda_function" "this" {
   function_name = "${var.project_name}-${var.environment}-api"
   role          = aws_iam_role.this.arn
-  handler       = "run.sh"
+  handler       = "api.main.handler"
   runtime       = "python3.12"
-  layers        = ["arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerX86:26"]
+  layers        = [] 
 
   timeout     = 120
   memory_size = var.lambda_memory_size
@@ -27,7 +27,6 @@ resource "aws_lambda_function" "this" {
   filename         = var.lambda_zip_path
   source_code_hash = base64sha256(join("", concat(
     [for f in fileset("${path.module}/../../../api", "**") : filesha1("${path.module}/../../../api/${f}")],
-    [filesha1("${path.module}/../../../run.sh")]
   )))
   
   depends_on = [null_resource.lambda_package]
@@ -43,9 +42,6 @@ resource "aws_lambda_function" "this" {
       OUTPUT_DIMENSION   = tostring(var.vector_dimension)
       TOP_K_DEFAULT      = tostring(var.top_k_default)
       MAX_ROWS           = "1000"
-      AWS_LAMBDA_EXEC_WRAPPER = "/opt/bootstrap"
-      AWS_LWA_INVOKE_MODE     = "response_stream"
-      PORT                    = "8000"
     }
   }
 
