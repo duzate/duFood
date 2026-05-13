@@ -7,11 +7,9 @@ Tests the connectivity between:
 """
 
 import sys
-
 import httpx
 
-
-def test_communication(base_url):
+def check_communication(base_url):
     print(f"--- Starting Communication Tests for: {base_url} ---")
 
     # 1. Check if API is alive
@@ -19,11 +17,11 @@ def test_communication(base_url):
     try:
         resp = httpx.get(f"{base_url}/docs")
         if resp.status_code == 200:
-            print("[\u2705] API is up and running (FastAPI docs accessible)")
+            print("[✅] API is up and running (FastAPI docs accessible)")
         else:
-            print(f"[\u274c] API returned HTTP {resp.status_code}")
+            print(f"[❌] API returned HTTP {resp.status_code}")
     except Exception as e:
-        print(f"[\u274c] Failed to connect to API: {e}")
+        print(f"[❌] Failed to connect to API: {e}")
         return
 
     # 2. Test Retrieve endpoint (Vector search)
@@ -35,13 +33,13 @@ def test_communication(base_url):
             data = resp.json()
             results = data.get("results", [])
             if results:
-                print(f"[\u2705] Successfully retrieved {len(results)} recipes from vector store.")
+                print(f"[✅] Successfully retrieved {len(results)} recipes from vector store.")
             else:
-                print("[\u26a0\ufe0f] /retrieve returned 0 results. Vector store might be empty or query is too generic.")
+                print("[⚠️] /retrieve returned 0 results. Vector store might be empty or query is too generic.")
         else:
-            print(f"[\u274c] /retrieve failed with status {resp.status_code}: {resp.text}")
+            print(f"[❌] /retrieve failed with status {resp.status_code}: {resp.text}")
     except Exception as e:
-        print(f"[\u274c] Error calling /retrieve: {e}")
+        print(f"[❌] Error calling /retrieve: {e}")
 
     # 3. Test Search (Full RAG flow: Retrieve + Generate)
     print("\n[Step 3] Testing /search (API -> AWS Bedrock LLM)...")
@@ -52,14 +50,14 @@ def test_communication(base_url):
             data = resp.json()
             answer = data.get("answer", "")
             if answer:
-                print("[\u2705] Successfully generated a response from LLM.")
+                print("[✅] Successfully generated a response from LLM.")
                 print(f"LLM Answer snippet: {answer[:100]}...")
             else:
-                print("[\u26a0\ufe0f] /search returned an empty answer.")
+                print("[⚠️] /search returned an empty answer.")
         else:
-            print(f"[\u274c] /search failed with status {resp.status_code}: {resp.text}")
+            print(f"[❌] /search failed with status {resp.status_code}: {resp.text}")
     except Exception as e:
-        print(f"[\u274c] Error calling /search: {e}")
+        print(f"[❌] Error calling /search: {e}")
 
     # 4. Test Search Stream (SSE connectivity)
     print("\n[Step 4] Testing /search/stream (SSE pipeline)...")
@@ -67,7 +65,7 @@ def test_communication(base_url):
         payload = {"query": "Peixe grelhado", "top_k": 1}
         with httpx.stream("POST", f"{base_url}/search/stream", json=payload, timeout=60.0) as r:
             if r.status_code == 200:
-                print("[\u2705] SSE Stream opened successfully.")
+                print("[✅] SSE Stream opened successfully.")
                 tokens_count = 0
                 for line in r.iter_lines():
                     if line.startswith("data: "):
@@ -77,16 +75,16 @@ def test_communication(base_url):
                         if tokens_count >= 5: # Just check if we get a few tokens
                             break
                 if tokens_count > 0:
-                    print("[\u2705] Received tokens from SSE stream.")
+                    print("[✅] Received tokens from SSE stream.")
                 else:
-                    print("[\u26a0\ufe0f] Stream opened but no tokens were received.")
+                    print("[⚠️] Stream opened but no tokens were received.")
             else:
-                print(f"[\u274c] /search/stream failed with status {r.status_code}")
+                print(f"[❌] /search/stream failed with status {r.status_code}")
     except Exception as e:
-        print(f"[\u274c] Error testing SSE stream: {e}")
+        print(f"[❌] Error testing SSE stream: {e}")
 
     print("\n--- Communication tests complete ---")
 
 if __name__ == "__main__":
     url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000"
-    test_communication(url)
+    check_communication(url)
