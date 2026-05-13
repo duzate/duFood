@@ -172,26 +172,26 @@ jobs:
           aws lambda remove-permission --function-name "${PROJECT}-${ENV}-api" --statement-id "AllowAPIGatewayInvoke" >/dev/null 2>&1 || true
 
       - name: 🏗️ Terraform Init
-        working-directory: infra
+        working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: |
           terraform init
           terraform workspace select ${{ env.TF_ENV }} || terraform workspace new ${{ env.TF_ENV }}
 
       - name: 📋 Terraform Plan
-        working-directory: infra
+        working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: |
           terraform plan \
             -var="environment=${{ env.TF_ENV }}" \
-            -var="lambda_zip_path=../lambda.zip" \
+            -var="lambda_zip_path=../../../lambda.zip" \
             -out=tfplan
 
       - name: 🚀 Terraform Apply
-        working-directory: infra
+        working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: terraform apply -auto-approve tfplan
 
       - name: 📝 Capturar outputs
         id: output
-        working-directory: infra
+        working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: |
           echo "api_url=$(terraform output -raw api_gateway_url)" >> $GITHUB_OUTPUT
           echo "lambda_name=$(terraform output -raw lambda_function_name)" >> $GITHUB_OUTPUT
