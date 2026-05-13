@@ -189,6 +189,16 @@ resource "null_resource" "populate_vectors" {
           set +a
         fi
         
+        # Verifica se o arquivo de dataset existe
+        if [ ! -f "$DATASET_ZIP" ]; then
+          echo "========================================="
+          echo "AVISO: Arquivo $DATASET_ZIP nao encontrado."
+          echo "Pule a ingestao automatica. Voce deve rodar os scripts manualmente"
+          echo "quando o arquivo estiver disponivel."
+          echo "========================================="
+          exit 0
+        fi
+
         bash scripts/run_ingestion.sh
       else
         echo "========================================="
