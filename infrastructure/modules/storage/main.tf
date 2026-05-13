@@ -142,9 +142,10 @@ resource "null_resource" "populate_vectors" {
     command = <<-EOT
       cd `git rev-parse --show-toplevel 2>/dev/null || echo "../../.."`
       
-      has_data=`aws s3vectors get-vectors --vector-bucket-name ${local.vector_bucket_name} --index-name ${var.vector_index_name} --keys '0' --query 'length(vectors)' --output text 2>/dev/null || echo "0"`
+      # Verifica se o bucket de vetores ja possui objetos (indices)
+      has_data=`aws s3 ls s3://${local.vector_bucket_name}/ | head -n 1`
       
-      if [ "\$has_data" -eq "0" ]; then
+      if [ -z "$has_data" ]; then
         echo "========================================="
         echo "Índice vetorial vazio. Iniciando ingestão..."
         echo "========================================="
@@ -159,7 +160,7 @@ resource "null_resource" "populate_vectors" {
         bash scripts/run_ingestion.sh
       else
         echo "========================================="
-        echo "Índice vetorial já contém dados. Ignorando ingestão."
+        echo "O bucket de vetores ja contem dados. Ignorando ingestao."
         echo "========================================="
       fi
     EOT
