@@ -171,6 +171,9 @@ jobs:
           echo "Removendo Lambda permission conflitante para permitir recriação..."
           aws lambda remove-permission --function-name "${PROJECT}-${ENV}-api" --statement-id "AllowAPIGatewayInvoke" >/dev/null 2>&1 || true
 
+          echo "Removendo Lambda Function URL legado (se existir)..."
+          aws lambda delete-function-url-config --function-name "${PROJECT}-${ENV}-api" >/dev/null 2>&1 || true
+
       - name: 🏗️ Terraform Init
         working-directory: infrastructure/environments/${{ env.TF_ENV }}
         run: |

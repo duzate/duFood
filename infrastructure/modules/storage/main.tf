@@ -140,9 +140,9 @@ resource "null_resource" "populate_vectors" {
     # NOTA: Removido export AWS_PROFILE=duzate hardcoded. A esteira CI/CD
     # ou o ambiente local devem prover as variáveis de credenciais padrão.
     command = <<-EOT
-      cd \$(git rev-parse --show-toplevel) || cd ../..
+      cd `git rev-parse --show-toplevel 2>/dev/null || echo "../../.."`
       
-      has_data=\$(aws s3vectors get-vectors --vector-bucket-name ${local.vector_bucket_name} --index-name ${var.vector_index_name} --keys '0' --query 'length(vectors)' --output text 2>/dev/null || echo "0")
+      has_data=`aws s3vectors get-vectors --vector-bucket-name ${local.vector_bucket_name} --index-name ${var.vector_index_name} --keys '0' --query 'length(vectors)' --output text 2>/dev/null || echo "0"`
       
       if [ "\$has_data" -eq "0" ]; then
         echo "========================================="
