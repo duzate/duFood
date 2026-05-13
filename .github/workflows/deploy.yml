@@ -125,6 +125,17 @@ jobs:
           name: lambda-package
           path: .
 
+      - name: 🐍 Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: 📦 Instalar dependências para scripts de ingestão
+        run: |
+          pip install ruff pytest  # Para consistência, se necessário
+          pip install -r requirements.txt
+
       - name: 🏗️ Setup Terraform
         uses: hashicorp/setup-terraform@v3
         with:
