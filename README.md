@@ -45,7 +45,7 @@ graph TD
     VectorDB -->|Retorna Top-K Contexto| API
     API -->|4. Prompt Completo com Metadado| LLM
     LLM -->|5. Retorno Assíncrono de Texto| API
-    API -->|6. Eventos Progressivos (SSE)| UI
+    API -->| "6. Eventos Progressivos (SSE)" | UI
     
     BackendTF[Terraform Infra<br>terraform.tfstate] -.->|Controla e Provisiona| VectorDB
     BackendTF -.->|Controla e Provisiona| S3Data
@@ -68,7 +68,7 @@ sequenceDiagram
     BedrockEmbed-->>API: Array Numérico (1024 dimensões)
     API->>S3V: query_vectors(vetor, top_k)
     S3V-->>API: Retorna {Distância Score, S3 Metadatas}
-    API-->>FE: Stream SSE -> HTTP event: results (Processa Imagens)
+    API-->>FE: "Stream SSE -> HTTP event: results (Processa Imagens)"
     
     API->>API: Monta Prompt: Instruções Culinárias + {Receitas K}
     API->>BedrockLLM: invoke_model_with_response_stream(Prompt)
@@ -78,7 +78,7 @@ sequenceDiagram
         API-->>FE: Stream SSE -> HTTP event: token
         FE->>FE: Concatena Texto Progressivamente
     end
-    API-->>FE: HTTP event: done
+    API-->>FE: "HTTP event: done"
 ```
 
 ### 3. Pipeline de Ingestão de Dados do S3
@@ -86,16 +86,16 @@ Responsável por pegar um arquivo massivo (com imagens zipadas `.jpg` e receitas
 
 ```mermaid
 graph LR
-    LocalDataset[/archive.zip<br>(JSONs + Imagens raw)/] --> Ingestion(ingest_vectors_s3.py / upload_images_s3.py)
+    LocalDataset["/archive.zip (JSONs + Imagens raw)"] --> Ingestion["ingest_vectors_s3.py / upload_images_s3.py"]
     
-    Ingestion -->|1 Upload Concorrente| PoolImg[Thread Pool Exec<br>Imagens]
-    PoolImg -->|Multi-parts| S3Img[(Buket de Dados<br>/images)]
+    Ingestion -->|1 Upload Concorrente| PoolImg["Thread Pool Exec (Imagens)"]
+    PoolImg -->|Multi-parts| S3Img[("Buket de Dados (/images)")]
     
-    Ingestion -->|2 Converte Textos| Bedrock[Bedrock<br>Cohere Embed]
+    Ingestion -->|2 Converte Textos| Bedrock["Bedrock (Cohere Embed)"]
     Bedrock -->|Recebe Embeddings Float| Ingestion
     
-    Ingestion -->|3. Pessoas aos Checkpoints JSON| S3Meta[(Bucket de Metadados<br>/metadata)]
-    Ingestion -->|4. Index / Insert Batch| S3Vec[(S3 Vectors Index<br>Base KNN)]
+    Ingestion -->|3. Pessoas aos Checkpoints JSON| S3Meta[("Bucket de Metadados (/metadata)")]
+    Ingestion -->|4. Index / Insert Batch| S3Vec[("S3 Vectors Index (Base KNN)")]
 ```
 
 ---
