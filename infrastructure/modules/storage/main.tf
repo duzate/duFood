@@ -74,6 +74,9 @@ resource "null_resource" "s3vectors_bucket" {
 
   provisioner "local-exec" {
     command = <<-EOT
+      cd `git rev-parse --show-toplevel 2>/dev/null || echo "../../.."`
+      if [ -f ".env" ]; then set -a; source .env; set +a; fi
+
       aws s3vectors create-vector-bucket \
         --vector-bucket-name ${local.vector_bucket_name} \
         --region ${var.aws_region} \
@@ -84,6 +87,9 @@ resource "null_resource" "s3vectors_bucket" {
   provisioner "local-exec" {
     when    = destroy
     command = <<-EOT
+      cd `git rev-parse --show-toplevel 2>/dev/null || echo "../../.."`
+      if [ -f ".env" ]; then set -a; source .env; set +a; fi
+
       aws s3vectors delete-vector-bucket \
         --vector-bucket-name ${self.triggers.vector_bucket_name} \
         --region ${self.triggers.region} \
@@ -105,6 +111,9 @@ resource "null_resource" "s3vectors_index" {
 
   provisioner "local-exec" {
     command = <<-EOT
+      cd `git rev-parse --show-toplevel 2>/dev/null || echo "../../.."`
+      if [ -f ".env" ]; then set -a; source .env; set +a; fi
+
       aws s3vectors create-index \
         --vector-bucket-name ${local.vector_bucket_name} \
         --index-name ${var.vector_index_name} \
@@ -119,6 +128,9 @@ resource "null_resource" "s3vectors_index" {
   provisioner "local-exec" {
     when    = destroy
     command = <<-EOT
+      cd `git rev-parse --show-toplevel 2>/dev/null || echo "../../.."`
+      if [ -f ".env" ]; then set -a; source .env; set +a; fi
+
       aws s3vectors delete-index \
         --vector-bucket-name ${self.triggers.vector_bucket_name} \
         --index-name ${self.triggers.index_name} \
@@ -139,28 +151,48 @@ resource "null_resource" "populate_vectors" {
   provisioner "local-exec" {
     # NOTA: Removido export AWS_PROFILE=duzate hardcoded. A esteira CI/CD
     # ou o ambiente local devem prover as variáveis de credenciais padrão.
+    environment = {
+      S3_BUCKET          = aws_s3_bucket.this.id
+      DATASET_ZIP        = "dataset.zip" # Caminho relativo à raiz do projeto
+      VECTOR_BUCKET_NAME = local.vector_bucket_name
+      VECTOR_INDEX_NAME  = var.vector_index_name
+      IMAGES_DIR         = "api/data/images" # Ajuste se necessário
+      AWS_REGION         = var.aws_region
+      BEDROCK_MODEL_ID   = "cohere.embed-v4:0"
+      OUTPUT_DIMENSION   = tostring(var.vector_dimension)
+      MAX_ROWS           = "1000"
+      BATCH_SIZE         = "50"
+      INGEST_WORKERS     = "10"
+      IMAGES_WORKERS     = "10"
+      VECTORS_PREFIX     = "vectors/"
+      METADATA_PREFIX    = "metadata/"
+      CHECKPOINT_KEY     = "checkpoints/ingestion.json"
+      IMAGES_PREFIX      = "recipes/"
+    }
+
     command = <<-EOT
       cd `git rev-parse --show-toplevel 2>/dev/null || echo "../../.."`
       
-      # Verifica se o bucket de vetores ja possui objetos (indices)
-      has_data=`aws s3 ls s3://${local.vector_bucket_name}/ | head -n 1`
+      echo "Verificando dados no bucket de vetores: $VECTOR_BUCKET_NAME..."
+      # Verifica se o bucket existe e se possui objetos. Se falhar (ex: NoSuchBucket), has_data continua vazio.
+      has_data=`aws s3 ls s3://$VECTOR_BUCKET_NAME/ 2>/dev/null | head -n 1 || echo ""`
       
       if [ -z "$has_data" ]; then
         echo "========================================="
-        echo "Índice vetorial vazio. Iniciando ingestão..."
+        echo "Ambiente vazio. Iniciando ingestao..."
         echo "========================================="
         
         # Opcional: source do arquivo .env se ele existir localmente
-        if [ -f "\$PWD/.env" ]; then
+        if [ -f "$PWD/.env" ]; then
           set -a
-          source \$PWD/.env
+          source $PWD/.env
           set +a
         fi
         
         bash scripts/run_ingestion.sh
       else
         echo "========================================="
-        echo "O bucket de vetores ja contem dados. Ignorando ingestao."
+        echo "Dados ja encontrados no bucket. Ignorando ingestao."
         echo "========================================="
       fi
     EOT
