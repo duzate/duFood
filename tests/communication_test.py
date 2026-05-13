@@ -6,14 +6,14 @@ Tests the connectivity between:
 3. API -> AWS S3 (Metadata + Images)
 """
 
-import httpx
-import json
-import os
 import sys
+
+import httpx
+
 
 def test_communication(base_url):
     print(f"--- Starting Communication Tests for: {base_url} ---")
-    
+
     # 1. Check if API is alive
     print("\n[Step 1] Checking API availability...")
     try:
@@ -77,7 +77,7 @@ def test_communication(base_url):
                         if tokens_count >= 5: # Just check if we get a few tokens
                             break
                 if tokens_count > 0:
-                    print(f"[\u2705] Received tokens from SSE stream.")
+                    print("[\u2705] Received tokens from SSE stream.")
                 else:
                     print("[\u26a0\ufe0f] Stream opened but no tokens were received.")
             else:
