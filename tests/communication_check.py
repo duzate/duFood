@@ -7,7 +7,9 @@ Tests the connectivity between:
 """
 
 import sys
+
 import httpx
+
 
 def check_communication(base_url):
     print(f"--- Starting Communication Tests for: {base_url} ---")
