@@ -27,18 +27,22 @@ resource "aws_lambda_function" "this" {
   
   # Seleção automática de empacotamento
   package_type = var.package_type
-  image_uri    = var.package_type == "Image" ? var.image_uri : null
   
-  # Handler e Filename só existem no modo Zip
-  handler      = var.package_type == "Zip" ? "run.sh" : null
-  filename     = var.package_type == "Zip" ? var.lambda_zip_path : null
+  # Mutuamente exclusivos: filename vs image_uri vs s3_bucket
+  filename  = var.package_type == "Zip" ? var.lambda_zip_path : null
+  image_uri = var.package_type == "Image" ? var.image_uri : null
+  s3_bucket = null
+  s3_key    = null
+
+  # Handler e Runtime só existem no modo Zip
+  handler = var.package_type == "Zip" ? "run.sh" : null
+  runtime = var.package_type == "Zip" ? "python3.12" : null
+
   source_code_hash = var.package_type == "Zip" ? base64sha256(join("", concat(
     [for f in fileset("${path.module}/../../../api", "**") : filesha1("${path.module}/../../../api/${f}")],
     [filesha1("${path.module}/../../../run.sh")]
   ))) : null
 
-  runtime = var.package_type == "Zip" ? "python3.12" : null
-  
   # Em modo Zip, o LWA entra via Layer. No Docker, ele é copiado no Dockerfile.
   layers = var.package_type == "Zip" ? ["arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerX86:26"] : []
 

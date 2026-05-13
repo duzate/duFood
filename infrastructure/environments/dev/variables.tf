@@ -58,6 +58,12 @@ variable "lambda_zip_path" {
   default     = "../../../lambda.zip"
 }
 
+variable "package_type" {
+  description = "Tipo do pacote da Lambda: 'Zip' ou 'Image'"
+  type        = string
+  default     = "Zip"
+}
+
 variable "image_uri" {
   description = "URI da imagem ECR"
   type        = string

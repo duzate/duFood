@@ -60,7 +60,7 @@ module "api" {
   s3_bucket_arn              = module.storage.s3_bucket_arn
   vector_bucket_name         = module.storage.vector_bucket_name
   vector_index_name          = module.storage.vector_index_name
-  package_type               = "Image"
+  package_type               = var.package_type
   image_uri                  = var.image_uri
   vector_dimension           = var.vector_dimension
 
