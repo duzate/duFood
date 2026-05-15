@@ -32,13 +32,13 @@ export async function POST(req: NextRequest) {
   let backendUrl = process.env.API_SEARCH_URL;
   
   if (!backendUrl && process.env.API_GATEWAY_URL) {
-    // Se tiver apenas a base do Gateway, adiciona o path correto
     const base = process.env.API_GATEWAY_URL.replace(/\/$/, "");
     backendUrl = `${base}/search/stream`;
   }
 
-  if (!backendUrl) {
-    backendUrl = "http://localhost:8000/search/stream";
+  // Force Lambda Function URL if pointing to the incompatible API Gateway
+  if (!backendUrl || backendUrl.includes("execute-api")) {
+    backendUrl = "https://whc4gqopodgqvj76grh4vtzgga0smmpx.lambda-url.us-east-1.on.aws/search/stream";
   }
   
   console.log("Proxying to:", backendUrl);
