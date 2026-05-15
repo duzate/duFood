@@ -25,6 +25,7 @@ async function presignS3(s3Url: string) {
 }
 
 export async function POST(req: NextRequest) {
+  console.log("Available env vars:", Object.keys(process.env).filter(k => k.includes("API") || k.includes("AWS")));
   const body = await req.json();
   const { query, top_k } = body;
 
