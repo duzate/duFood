@@ -40,6 +40,8 @@ export async function POST(req: NextRequest) {
     backendUrl = "http://localhost:8000/search/stream";
   }
   
+  console.log("Proxying to:", backendUrl);
+
   try {
     const response = await fetch(backendUrl, {
       method: "POST",
@@ -48,7 +50,9 @@ export async function POST(req: NextRequest) {
     });
 
     if (!response.ok) {
-      return NextResponse.json({ error: "Backend error" }, { status: response.status });
+      const errorText = await response.text();
+      console.error("Backend returned error:", response.status, errorText);
+      return NextResponse.json({ error: "Backend error", detail: errorText }, { status: response.status });
     }
 
     const reader = response.body?.getReader();
@@ -106,9 +110,13 @@ export async function POST(req: NextRequest) {
         "Connection": "keep-alive",
       },
     });
-  } catch (error) {
-    console.error("Proxy error:", error);
-    return NextResponse.json({ error: "Failed to connect to backend" }, { status: 500 });
+  } catch (error: any) {
+    console.error("Proxy error details:", {
+      message: error.message,
+      stack: error.stack,
+      backendUrl
+    });
+    return NextResponse.json({ error: "Failed to connect to backend", message: error.message }, { status: 500 });
   }
 }
 
