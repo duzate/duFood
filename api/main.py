@@ -15,8 +15,6 @@ from functools import lru_cache
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from api.config import Settings
@@ -26,15 +24,11 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Assistente de Receitas RAG")
 
-# Suporte a arquivos estáticos e templates (Frontend unificado)
-app.mount("/static", StaticFiles(directory="api/static"), name="static")
-templates = Jinja2Templates(directory="api/templates")
-
 
 @app.get("/")
-async def root(request: Request):
-    """Serve o frontend integrado."""
-    return templates.TemplateResponse(request=request, name="index.html")
+async def root():
+    """Health check."""
+    return {"status": "ok", "service": "duFood RAG API"}
 
 
 @app.get("/search/stream")
