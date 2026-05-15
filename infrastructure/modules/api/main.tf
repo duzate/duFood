@@ -143,7 +143,7 @@ resource "aws_lambda_function_url" "this" {
   invoke_mode        = "RESPONSE_STREAM"
 
   cors {
-    allow_credentials = true
+    allow_credentials = false
     allow_origins     = ["*"]
     allow_methods     = ["*"]
     allow_headers     = ["content-type", "x-amz-date", "authorization", "x-amz-security-token", "x-amz-content-sha256"]
