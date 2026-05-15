@@ -28,7 +28,17 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const { query, top_k } = body;
 
-  const backendUrl = process.env.API_SEARCH_URL || "http://localhost:8000/search/stream";
+  let backendUrl = process.env.API_SEARCH_URL;
+  
+  if (!backendUrl && process.env.API_GATEWAY_URL) {
+    // Se tiver apenas a base do Gateway, adiciona o path correto
+    const base = process.env.API_GATEWAY_URL.replace(/\/$/, "");
+    backendUrl = `${base}/search/stream`;
+  }
+
+  if (!backendUrl) {
+    backendUrl = "http://localhost:8000/search/stream";
+  }
   
   try {
     const response = await fetch(backendUrl, {
