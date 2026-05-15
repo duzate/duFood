@@ -37,8 +37,8 @@ export async function POST(req: NextRequest) {
   }
 
   // Force Lambda Function URL if pointing to the incompatible API Gateway
-  if (!backendUrl || backendUrl.includes("execute-api")) {
-    backendUrl = "https://whc4gqopodgqvj76grh4vtzgga0smmpx.lambda-url.us-east-1.on.aws/search/stream";
+  if (!backendUrl || backendUrl.includes("execute-api") || backendUrl.includes("whc4gqopodgqvj")) {
+    backendUrl = "https://6set7hcryzwttjxjkutjgzy6q40wfpvl.lambda-url.us-east-1.on.aws/search/stream";
   }
   
   console.log("Proxying to:", backendUrl);
