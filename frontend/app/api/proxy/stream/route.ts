@@ -31,10 +31,8 @@ export async function POST(req: NextRequest) {
 
   let backendUrl = process.env.API_SEARCH_URL || "";
   
-  // Prefer explicitly set stream URL, otherwise fallback to API_GATEWAY_URL
-  if (!backendUrl && process.env.API_STREAM_URL) {
-    backendUrl = process.env.API_STREAM_URL;
-  } else if (!backendUrl && process.env.API_GATEWAY_URL) {
+  // Fallback directly to API_GATEWAY_URL since Lambda Function URL is blocked
+  if (!backendUrl && process.env.API_GATEWAY_URL) {
     const base = process.env.API_GATEWAY_URL.replace(/\/$/, "");
     backendUrl = `${base}/search/stream`;
   }
