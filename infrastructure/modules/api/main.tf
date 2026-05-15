@@ -63,7 +63,6 @@ resource "aws_lambda_function" "this" {
       TOP_K_DEFAULT      = tostring(var.top_k_default)
       MAX_ROWS           = "1000"
       AWS_LAMBDA_EXEC_WRAPPER = "/opt/bootstrap"
-      AWS_LWA_INVOKE_MODE     = "response_stream"
       PORT                    = "8000"
     }
   }
