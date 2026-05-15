@@ -29,16 +29,18 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const { query, top_k } = body;
 
-  let backendUrl = process.env.API_SEARCH_URL;
+  let backendUrl = process.env.API_SEARCH_URL || "";
   
-  if (!backendUrl && process.env.API_GATEWAY_URL) {
+  // Prefer explicitly set stream URL, otherwise fallback to API_GATEWAY_URL
+  if (!backendUrl && process.env.API_STREAM_URL) {
+    backendUrl = process.env.API_STREAM_URL;
+  } else if (!backendUrl && process.env.API_GATEWAY_URL) {
     const base = process.env.API_GATEWAY_URL.replace(/\/$/, "");
     backendUrl = `${base}/search/stream`;
   }
 
-  // Force Lambda Function URL if pointing to the incompatible API Gateway
-  if (!backendUrl || backendUrl.includes("execute-api") || backendUrl.includes("whc4gqopodgqvj")) {
-    backendUrl = "https://6set7hcryzwttjxjkutjgzy6q40wfpvl.lambda-url.us-east-1.on.aws/search/stream";
+  if (!backendUrl) {
+    return NextResponse.json({ error: "No backend URL configured" }, { status: 500 });
   }
   
   console.log("Proxying to:", backendUrl);
